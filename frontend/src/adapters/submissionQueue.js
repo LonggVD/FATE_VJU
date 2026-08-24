@@ -15,6 +15,7 @@
 // pendingSections nua.
 
 import { slotToDayPeriod } from "./dayPeriod";
+import { coPhamVi, sectionIdsTrongPhamVi } from "./phamVi";
 
 const WEEK_COVER_RATIO = 0.9;
 
@@ -34,11 +35,25 @@ function weekStartCount(duration, numDays, slotsPerDay) {
   return numDays * Math.max(slotsPerDay - duration + 1, 0);
 }
 
-export function analyzeSubmissions(data) {
+// `phamVi` (tuy chon) = {programs, cohorts}: chi xet cac lop THUOC pham vi do.
+// Dung khi XEP THEO TUNG CHUONG TRINH - phep chan "con N lop chua san sang" phai
+// dem dung phan ma lan bam nay se xep, khong thi giao vu xep rieng FTH van bi
+// chan boi 75 lop cua cac chuong trinh khac va khong ai xep duoc gi.
+export function analyzeSubmissions(data, phamVi = null) {
   const numDays = data.numDays ?? 7;
   const slotsPerDay = data.slotsPerDay ?? 12;
   const defaultDuration = data.duration ?? 2;
-  const all = data.submissions ?? [];
+  // Loc theo TAP SECTION ID cua pham vi (da lan theo nhom hoc chung), khong tu
+  // khop tung dong: cong chan giai o backend dung dung tap do (webapp/domain/
+  // pham_vi.py: sids_thuoc), hai ben lech nhau la man hinh bao "san sang" ma bam
+  // Xep van bi chan, hoac nguoc lai.
+  const trongPhamVi = coPhamVi(phamVi) ? sectionIdsTrongPhamVi(data, phamVi) : null;
+  // `boQua` = lop do DON VI KHAC dieu phoi, khoa khong xep (webapp/domain/bo_qua.py).
+  // Loai truoc moi phep dem: chung khong phai viec cua ai o day, va de lai thi
+  // hang doi "can thu gio" luon con 55 dong khong ai dinh xu ly.
+  const all = (data.submissions ?? []).filter(
+    (s) => !s.boQua && (!trongPhamVi || trongPhamVi.has(s.sectionId)),
+  );
 
   // Neu backend chua gui teacherType (ban cu), tra ve tu danh sach teachers.
   const typeById = new Map((data.teachers ?? []).map((t) => [t.id, t.type]));

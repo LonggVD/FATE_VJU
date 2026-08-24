@@ -667,6 +667,43 @@ select:focus-visible {
   pointer-events: none;
 }
 
+/* BUOI THAM CHIEU (don vi khac dieu phoi, khoa khong xep). Phai NHIN RA NGAY la
+   loai khac: no khong keo-tha duoc, va no khong tinh vao tien do cua khoa. Dung
+   soc cheo mo + vien dut thay vi doi mau nen: mau nen dang mang mot y nghia khac
+   (to mau theo CTDT/khoa/trang thai - xem adapters/colorGrouping.js), doi mau la
+   pha mat kenh do. */
+.lesson-bar.don-vi-khac {
+  border: 1px dashed color-mix(in srgb, currentColor 45%, transparent);
+  opacity: .78;
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, .55) 0 3px,
+    transparent 3px 7px
+  );
+  cursor: default;
+}
+
+/* Nhan trong popup + dong giai thich vi sao the nay khong keo duoc. */
+.lesson-dvk-badge {
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .3px;
+}
+.tt-dvk {
+  margin-top: 6px;
+  border-radius: 5px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+  padding: 4px 6px;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 /* Nut TACH NHOM trong popup - nam ngay duoi danh sach cac lop cung buoi. */
 .tt-hc-btn {
   margin-top: 4px;

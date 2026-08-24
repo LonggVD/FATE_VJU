@@ -17,7 +17,7 @@ BAN DO MA NGUON - tim loi o dau:
       lecturers.py    danh sach GV co huu (nguon phan loai co huu/thinh giang)
       import_excel.py nap file Excel ke hoach giang day
       manual.py       nhap tay GV / hoc phan / lop
-      solve.py        chay CP-SAT hai giai doan
+      solve.py        chay CP-SAT hai giai doan (ca khoa, hoac RIENG mot CTDT)
       schedule.py     keo-tha sua tay + luu thoi khoa bieu
       chot.py         chot / bo chot lich theo hoc phan
       export.py       xuat .xlsx
@@ -29,6 +29,9 @@ BAN DO MA NGUON - tim loi o dau:
     fate_audit.py     soi loi TRONG CHINH FILE Excel (ma lop trung, email trung...)
     fate_export.py    ghi ra file Excel
     fate_lecturers.py doc file danh sach giang vien co huu
+
+    kiem_tra_pham_vi.py  do lai 3 bat bien cua "xep theo pham vi" tren du lieu
+                         that (py kiem_tra_pham_vi.py --bo-chan FTH VJU2026 ...)
 """
 
 from flask import Flask

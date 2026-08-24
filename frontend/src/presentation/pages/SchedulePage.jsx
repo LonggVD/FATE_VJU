@@ -12,11 +12,14 @@ import LessonTable from "../timetable/LessonTable";
 import ProblemInbox from "../schedule/ProblemInbox";
 import DensityNavigator from "../schedule/DensityNavigator";
 import WorkflowStrip from "../schedule/WorkflowStrip";
+import PhamViXepPanel from "../schedule/PhamViXepPanel";
 import ScheduleToolbar from "../schedule/ScheduleToolbar";
 import MoveReasonDialog from "../schedule/MoveReasonDialog";
 import SaveMoveDialog from "../schedule/SaveMoveDialog";
 import PendingMoveBanner from "../schedule/PendingMoveBanner";
 import { slotRangeLabel } from "../../adapters/crossConflictAnalysis";
+import { dungDuLieuXuatLuoi, moTaBoLocDangDung, nhanHocKy } from "../../adapters/xuatLuoi";
+import * as scheduler from "../../services/schedulerService";
 import SolverProgress from "../SolverProgress";
 import { Notice } from "@/components/shared/notice";
 import { Button } from "@/components/ui/button";
@@ -35,6 +38,7 @@ import { cn } from "@/lib/utils";
 export default function SchedulePage({ role, filter, onFilterChange }) {
   const {
     data, guestResult, residentResult, loading, error, solveGuest, solveResident,
+    phamVi, setPhamVi,
     doMoveLesson, doClearOverride, doSaveSchedule, doHocChung, doBoHocChung, doHoanTac,
     gd2HetHieuLuc,
   } = useAppData();
@@ -94,18 +98,36 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
     [data, guestResult, residentResult, pendingMove],
   );
   const view = useMemo(
-    () => buildScheduleView({ data, guestResult, residentResult, inbox, filter: f }),
-    [data, guestResult, residentResult, inbox, filter],
+    () => buildScheduleView({ data, guestResult, residentResult, inbox, filter: f, phamVi }),
+    [data, guestResult, residentResult, inbox, filter, phamVi],
   );
   // Hop thu hien tren man: DA LOC theo dung pham vi dang chon o luoi. `inbox`
   // day du van duoc buildScheduleView dung (to mau buoi co van de) - loc ban do
   // se lam buoi ngoai pham vi mat danh dau khi doi bo loc.
   const inboxHien = useMemo(
-    () => filterProblemInbox(inbox, data, f),
-    [inbox, data, f.scope, f.scopeValue],
+    () => filterProblemInbox(inbox, data, f, phamVi),
+    [inbox, data, f.scope, f.scopeValue, f.khoa, f.chiXemPhamVi, phamVi],
   );
 
   const legend = useMemo(() => buildLegend(view.lessons, f.colorBy), [view.lessons, f.colorBy]);
+
+  // XUAT LUOI ra Excel. Gui thang cai `view` dang render (da loc, da chia cot,
+  // da to mau) nen file ra khop DUNG man hinh - xem adapters/xuatLuoi.js.
+  //
+  // Ten hoc ky boc tu chinh file da nap - khong bat giao vu go lai mot thu he
+  // thong da biet (xem nhanHocKy: importedFrom con kem ca ten sheet, dung thang
+  // se ra mot ten file dai vo nghia).
+  const handleXuatLuoi = async () => {
+    try {
+      await scheduler.exportLuoi(dungDuLieuXuatLuoi({
+        view,
+        label: nhanHocKy(data),
+        moTaBoLoc: moTaBoLocDangDung(view, data, phamVi),
+      }));
+    } catch (e) {
+      window.alert(`Xuất lưới thất bại: ${e.message}`);
+    }
+  };
 
   // Phu 1 lop hien thi len tren view.lessons: buoi dang pendingMove (chua luu)
   // hien o VI TRI MOI ngay lap tuc, du chua goi API - nguoi dung phai thay ro
@@ -140,9 +162,18 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
 
   // Phai o TREN nhanh thoat "chua co du lieu" ben duoi - hook chay co dieu kien
   // la vi pham rules of hooks.
+  // Ca hai nut deu bam kem PHAM VI dang chon - lan bam nay chi duoc dong toi lop
+  // cua chuong trinh do (xem adapters/phamVi.js va webapp/domain/pham_vi.py).
   const steps = useMemo(
-    () => buildSteps({ data, guestResult, residentResult, gd2HetHieuLuc, solveGuest, solveResident }),
-    [data, guestResult, residentResult, gd2HetHieuLuc, solveGuest, solveResident],
+    () => buildSteps({
+      data, guestResult, residentResult, gd2HetHieuLuc, phamVi,
+      // Bo nuoc keo-tha DANG CHO LUU truoc khi giai: banner con lai se moi giao
+      // vu "Luu" mot nuoc di tinh tren vi tri CU, trong khi luoi da la ket qua
+      // moi - bam Luu la ghi de len ket qua vua xep.
+      solveGuest: () => { setPendingMove(null); return solveGuest(phamVi); },
+      solveResident: () => { setPendingMove(null); return solveResident(phamVi); },
+    }),
+    [data, guestResult, residentResult, gd2HetHieuLuc, phamVi, solveGuest, solveResident],
   );
 
   if (!data) {
@@ -176,6 +207,7 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
       search: "",
       scope: SCOPE.ALL,
       scopeValue: "",
+      khoa: "",
       guest: true,
       resident: true,
     });
@@ -292,6 +324,19 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
       )}
     >
       {/* Toan man hinh la ban lam viec: bo thanh tien trinh de nhuong cho luoi. */}
+      {/* "Xep cho ai" doc TRUOC "bam gi" - nen khoi chon pham vi nam tren thanh
+          tien trinh, va ba buoc ben duoi deu dem theo dung pham vi nay. */}
+      {!fullscreen && canEdit && (
+        <PhamViXepPanel
+          data={data}
+          phamVi={phamVi}
+          onChange={setPhamVi}
+          disabled={loading}
+          // Con so cua LAN GIAI gan nhat (backend gui kem) - nhung canh bao chi
+          // biet duoc sau khi giai, khong tinh truoc tu du lieu duoc.
+          ketQuaPhamVi={residentResult?.phamVi ?? guestResult?.phamVi ?? null}
+        />
+      )}
       {!fullscreen && <WorkflowStrip steps={steps} canEdit={canEdit} loading={loading} />}
 
       {error && (
@@ -315,6 +360,8 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
         onFullscreenChange={setFullscreen}
         onSaveSchedule={doSaveSchedule}
         onHoanTac={doHoanTac}
+        phamVi={phamVi}
+        onXuatLuoi={handleXuatLuoi}
       />
 
       <div className="text-muted-foreground flex flex-wrap items-baseline gap-x-3 gap-y-1 px-0.5 text-xs">

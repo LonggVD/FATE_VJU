@@ -36,6 +36,48 @@ export async function apiUpload(path, file, field = "file") {
   return json;
 }
 
+/** TAI FILE ve may qua POST.
+ *
+ *  Vi sao khong dung `window.location.href = "/api/..."` nhu truoc: xuat theo bo
+ *  loc phai GUI LEN danh sach dang hien (co khi vai tram id, va ca ban do luoi),
+ *  khong nhet vao query string duoc. Ma apiPost thi luon parse JSON nen khong
+ *  nhan duoc file nhi phan - phai doc blob rieng o day.
+ *
+ *  Loi tu backend van la JSON (vd "bo loc khong con lop nao") nen phai doc thu
+ *  JSON truoc khi coi la file, khong thi nguoi dung tai ve mot file .xlsx hong
+ *  chua dung mot cau bao loi. */
+export async function apiDownload(path, body, tenFileMacDinh = "tai-ve.xlsx") {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    const err = new Error(json?.error || `Loi HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = json;
+    throw err;
+  }
+  // Ten file do backend dat (Content-Disposition) - giu dung quy uoc
+  // FATE.TKB.<hoc ky>.xlsx thay vi tu bia ten o hai noi.
+  const cd = res.headers.get("Content-Disposition") || "";
+  const khop = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const ten = khop ? decodeURIComponent(khop[1]) : tenFileMacDinh;
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = ten;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Thu hoi ngay se lam Firefox huy download dang bat dau - hen mot nhip.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return ten;
+}
+
 export const apiGet = (path) => request(path);
 export const apiPost = (path, body) => request(path, { method: "POST", body });
 export const apiPatch = (path, body) => request(path, { method: "PATCH", body });

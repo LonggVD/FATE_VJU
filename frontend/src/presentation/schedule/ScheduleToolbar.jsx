@@ -1,5 +1,6 @@
-import { LayoutGrid, Maximize2, Minimize2, RotateCcw, Rows3, Save } from "lucide-react";
+import { Download, LayoutGrid, Maximize2, Minimize2, RotateCcw, Rows3, Save } from "lucide-react";
 import { SCOPE } from "../../adapters/scheduleView";
+import { coPhamVi, moTa as moTaPhamVi } from "../../adapters/phamVi";
 import { COLOR_BY_OPTIONS } from "../../adapters/colorGrouping";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ListSearch } from "@/components/shared/list-search";
@@ -21,6 +22,7 @@ function nhanGio(at) {
 export default function ScheduleToolbar({
   f, set, view, data, canEdit, loading, guestResult, residentResult,
   mode, onModeChange, fullscreen, onFullscreenChange, onSaveSchedule, onHoanTac,
+  phamVi, onXuatLuoi,
 }) {
   const moc = data.hoanTac;
 
@@ -37,7 +39,6 @@ export default function ScheduleToolbar({
         >
           <option value={SCOPE.ALL}>Toàn khoa</option>
           <option value={SCOPE.PROGRAM}>Theo chương trình</option>
-          <option value={SCOPE.COHORT}>Theo khoá</option>
           <option value={SCOPE.TEACHER}>Theo giảng viên</option>
         </NativeSelect>
       </div>
@@ -51,19 +52,30 @@ export default function ScheduleToolbar({
           searchable
           value={f.scopeValue || null}
           options={view.programs}
-          onChange={(v) => set({ scopeValue: v ?? "" })}
+          // Doi chuong trinh thi bo khoa dang chon neu chuong trinh moi khong co
+          // khoa do - de lai la luoi trong ma nhin van nhu dang co bo loc hop le.
+          onChange={(v) => set({
+            scopeValue: v ?? "",
+            khoa: !v || view.cohorts.includes(f.khoa) ? f.khoa : "",
+          })}
         />
       )}
 
-      {/* Khoa (cot "Khóa" cua bang du lieu hoc phan, vd VJU2026) - in TKB cho
-          mot khoa la viec thuong lam, truoc day phai loc tay tung chuong trinh. */}
-      {f.scope === SCOPE.COHORT && (
+      {/* KHOA khong phai mot che do xem rieng ma la o loc THU HAI, ghep voi
+          chuong trinh: "FTH · VJU2024" moi la mot nhom nguoi hoc that: sinh vien
+          FTH khoa 2024. Danh sach khoa da duoc buildScheduleView loc theo chuong
+          trinh dang chon, y het o "Xep cho" (PhamViXepPanel).
+
+          Van hien khi dang xem "Toan khoa" - do la nghia cu cua "Theo khoá", giu
+          lai de link cu khong mat duong. An o man loc theo giang vien: khi da soi
+          MOT nguoi thi khoa khong con la cau hoi. */}
+      {f.scope !== SCOPE.TEACHER && (
         <FilterSelect
           label="Tất cả khoá"
           searchable
-          value={f.scopeValue || null}
+          value={f.khoa || null}
           options={view.cohorts}
-          onChange={(v) => set({ scopeValue: v ?? "" })}
+          onChange={(v) => set({ khoa: v ?? "" })}
         />
       )}
 
@@ -113,6 +125,20 @@ export default function ScheduleToolbar({
         Chỉ buổi có vấn đề
       </Label>
 
+      {/* Chi hien khi DANG xep cho mot chuong trinh - khong co pham vi thi o tick
+          nay khong co nghia gi. Vua xep xong thi bam mot cai la thay dung phan
+          minh vua xep, khong phai tu do lai bo loc "Xem" o dau thanh. */}
+      {coPhamVi(phamVi) && (
+        <Label htmlFor="sv-phamvi" className="text-sm font-normal">
+          <Checkbox
+            id="sv-phamvi"
+            checked={f.chiXemPhamVi}
+            onCheckedChange={(v) => set({ chiXemPhamVi: v === true })}
+          />
+          Chỉ phạm vi đang xếp ({moTaPhamVi(phamVi)})
+        </Label>
+      )}
+
       {mode === "grid" && (
         <NativeSelect
           value={f.colorBy}
@@ -142,6 +168,22 @@ export default function ScheduleToolbar({
             Lưu thời khoá biểu
           </Button>
         )}
+        {/* XUAT LUOI ra Excel - dung cai dang hien, dung bo cuc dang hien.
+            Khong gioi han o canEdit: nguoi chi co quyen xem van can in/gui lich
+            cua chuong trinh minh di. */}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={loading || view.lessons.length === 0}
+          onClick={onXuatLuoi}
+          title={view.lessons.length
+            ? `Xuất ${view.lessons.length} buổi đang hiện ra .xlsx, đúng bố cục lưới này`
+            : "Bộ lọc hiện tại không còn buổi nào để xuất"}
+        >
+          <Download className="size-4" />
+          Xuất lưới
+        </Button>
+
         {/* HUY THAY DOI - cap doi cua "Luu": tra CA MAN ve dung lan luu gan
             nhat. Khac "Bo ghim" (mot buoi) va nut "Huy" o banner keo-tha (mot
             buoi CHUA luu). Mo khi chua co moc nao. */}

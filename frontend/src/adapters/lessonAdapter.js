@@ -28,6 +28,11 @@ export function lessonToTimetableItem(lesson, { phase = null } = {}) {
     teacherName: lesson.teacherName,
     teacherType: lesson.teacherType,
     roomType: lesson.roomType,
+    // DIA DIEM (co so): "Hoa Lac"/"My Dinh" nhu ghi trong file, va ban da chuan
+    // hoa de so sanh (khuVuc). Hai co so cach rat xa nen giao vu phai doi chieu
+    // duoc "ngay do co bi day ca hai khong" - xem scheduler_core.khu_vuc.
+    location: lesson.location ?? null,
+    khuVuc: lesson.khuVuc ?? null,
     // HOC CHUNG: nhieu ma mon la MOT buoi day. scheduleView gop cac buoi cung
     // nhom thanh mot the theo hai truong nay (xem webapp/domain/hoc_chung.py).
     hocChungId: lesson.hocChungId ?? null,
@@ -37,6 +42,12 @@ export function lessonToTimetableItem(lesson, { phase = null } = {}) {
     programIds: lesson.programIds ?? (lesson.program != null ? [lesson.program] : []),
     programParts: lesson.programParts ?? [],
     facultyName: lesson.facultyName ?? null,
+    // BUOI THAM CHIEU: lop do don vi khac dieu phoi (Phong Dao tao, JLE...) da co
+    // gio. Khoa khong xep no nhung sinh vien khoa do dang hoc luc do that, nen no
+    // van nam tren luoi de khong ai xep de vao (xem webapp/domain/bo_qua.py).
+    // Thieu truong nay thi the ve nhu the thuong: keo-tha duoc (nhung backend tu
+    // choi) va bi cong vao con so tien do cua khoa.
+    boQua: !!lesson.boQua,
     usedWindowLabel: lesson.usedWindowLabel,
     phase,
   };

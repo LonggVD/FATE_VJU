@@ -33,6 +33,11 @@ NHAN_LUU_Y = {
                   "lớp này (người đầu là GV chính để hiển thị); email/SĐT chia theo vị trí "
                   "khi số lượng khớp số người, học hàm chỉ gán cho người đầu",
     "nhieu_buoi": "Dòng ghi nhiều buổi trong tuần — tách thành nhiều lớp cùng mã lớp",
+    "gv_dong_giang_dong_rieng": "Dòng chỉ điền ô Họ tên (không mã lớp, không tên học phần, "
+                                "giờ trống hoặc trùng khít lớp ngay trên) — là GIẢNG VIÊN "
+                                "ĐỒNG GIẢNG của lớp đó, đã gộp vào lớp thay vì tạo một lớp "
+                                "riêng. Trước đây mỗi dòng như vậy thành một lớp không có "
+                                "Khóa/CTĐT, ăn thêm một phòng và có thể được đem đi xếp giờ",
     "gop_giang_vien": "Cùng một họ tên nhưng ghi nhiều đơn vị công tác khác nhau — "
                       "đã gộp làm một người và lấy đơn vị ghi đầu tiên",
     "gop_bien_the_ten": "Cùng một người nhưng file ghi tên nhiều kiểu (có/không học hàm, "

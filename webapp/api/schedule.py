@@ -38,16 +38,27 @@ def api_move_lesson(data):
     except (KeyError, TypeError, ValueError):
         return loi("Thiếu hoặc sai sectionId/slot.")
     reason = (body.get("reason") or "").strip() or None
+    s = data["sections"].get(section_id)
+    if not s:
+        return loi(f"Không tìm thấy buổi #{section_id}.")
+
+    # Lop do DON VI KHAC dieu phoi: van hien tren luoi (gio da chot, sinh vien dang
+    # hoc that - xem domain/bo_qua.py) nhung khoa KHONG duoc doi gio cua ho. Chan o
+    # day chu khong chi tat `draggable` o frontend: giao vu co the dang mo hai tab.
+    #
+    # PHAI dung TRUOC phep kiem "da chot lich": gan het lop loai nay deu co gio
+    # chot san trong file, nen neu de sau thi nguoi dung nhan duoc loi "bo chot hoc
+    # phan truoc khi sua gio" - lam theo xong van bi tu choi, va khong hieu tai sao.
+    if not sc.khoa_phai_xep(s):
+        return loi("Lớp này do đơn vị khác điều phối — khoa không đổi giờ được. "
+                   "Bỏ đánh dấu “Bỏ qua” ở Dữ liệu học phần nếu muốn tự xếp.", 409)
+
     # Mon da chot lich = da cam ket voi giang vien -> khong keo-tha di cho khac
     # duoc nua. Chan o day chu khong chi an nut o frontend: giao vu co the dang
     # mo hai tab, ban luoi ben kia chua biet mon vua duoc chot.
     khoa = khoa_vi_da_chot(data, section_id)
     if khoa:
         return loi(khoa, 409, locked=True)
-
-    s = data["sections"].get(section_id)
-    if not s:
-        return loi(f"Không tìm thấy buổi #{section_id}.")
 
     p = data["params"]
     day, period = divmod(slot, p["slotsPerDay"])

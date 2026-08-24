@@ -13,6 +13,7 @@ giai: xet rieng tung giang vien xem cac khung gio hai dieu phoi vien bao cho ho
 co the cung ton tai duoc khong.
 """
 
+import bisect
 import itertools
 import time
 from ortools.sat.python import cp_model
@@ -58,6 +59,58 @@ def program_label(program_id, program_faculty, faculty_names, program_names_reve
     name = program_names_reverse.get(program_id) if program_names_reverse else None
     name = name or f"CT{program_id}"
     return f"{name} ({faculty_names[program_faculty[program_id]]})"
+
+
+# KHU VUC (co so): hai co so cach rat xa nhau, khong di chuyen kip trong ngay -
+# rang buoc nghiep vu la "trong 1 ngay, 1 giang vien khong duoc day o ca 2 khu
+# vuc" (xem QUY-TRINH-NGHIEP-VU-XEP-TKB.md muc 6).
+#
+# Tai lieu do noi buoc [4] KHONG xet khu vuc vi phong chua duoc gan. Nhung o
+# CHINH file ke hoach da co cot "Dia diem giang day": 276/313 lop that su da ghi
+# san Hoa Lac / My Dinh. Da biet thi phai dung - do duoc 2 truong hop mot giang
+# vien bi xep ca hai co so trong cung mot ngay (Dang Minh Hieu Thu 2, Le Viet Lan
+# Huong Thu 6).
+#
+# BO DAU khi so sanh: file that ghi ca "Hòa Lạc" lan "Hoà Lạc" (dat dau o hai chu
+# khac nhau) - de nguyen thi thanh HAI khu vuc, va lop "Hoà Lạc" duy nhat kia se
+# bi bao trung voi 169 lop "Hòa Lạc" con lai.
+_DAU = str.maketrans(
+    "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ",
+    "a" * 17 + "e" * 11 + "i" * 5 + "o" * 17 + "u" * 11 + "y" * 5 + "d")
+
+
+def bo_dau(t):
+    """Chuoi da chuan hoa de SO KHOP nhan tieng Viet do nguoi go tay: gop khoang
+    trang, bo hoa/thuong, bo dau.
+
+    Dung chung cho moi cho phai doc mot O CHU TU DO trong file ("Dia diem giang
+    day", "Hinh thuc") - cac o do khong co danh sach chon nen cung mot y duoc go
+    ra nhieu kieu ("Hoa Lac" / "Hoa Lac" dat dau o hai chu khac nhau, "Truc tuyen"
+    / "truc tuyen")."""
+    return " ".join(str(t or "").split()).lower().translate(_DAU)
+
+
+def khu_vuc(s):
+    """Khu vuc (co so) cua mot lop, dang da chuan hoa. None = khong tinh.
+
+    None cho: o trong (37 lop chua ghi), va "Online" - hoc truc tuyen thi khong
+    ai phai di chuyen, gop no vao la bao vi pham oan."""
+    t = bo_dau(s.get("location"))
+    if not t or "online" in t:
+        return None
+    return t
+
+
+def khoa_phai_xep(s):
+    """Lop nay co phai viec cua KHOA khong?
+
+    False = o giang vien ghi mot DON VI DIEU PHOI ("Phong Dao tao dieu phoi",
+    "JLE dieu phoi") va giao vu da bam bo qua - don vi khac chiu trach nhiem xep
+    gio, khoa khong duoc quyen dat. Xem domain/bo_qua.py.
+
+    De o day chu khong o domain/ vi ca hai pha giai deu phai hoi, ma
+    scheduler_core khong duoc import gi tu webapp."""
+    return not s.get("bo_qua")
 
 
 def section_program_ids(s):
@@ -178,7 +231,7 @@ def check_cross_program_conflicts(data):
 
     guest_sections_by_teacher = {}
     for s in data["sections"].values():
-        if s["teacher_type"] != "GUEST":
+        if s["teacher_type"] != "GUEST" or not khoa_phai_xep(s):
             continue
         dd = dai_dien.get(s["id"])
         if dd is not None and dd != s["id"]:
@@ -253,7 +306,7 @@ def check_cross_program_conflicts(data):
     return results
 
 
-def guest_sections_can_thu_gio(data):
+def guest_sections_can_thu_gio(data, chi_xet=None):
     """Cac lop THINH GIANG con can xu ly truoc khi giai Giai doan 1 (xem
     api/solve.py: api_solve_guest) - dung dung 3 dieu kien nay, KHONG tinh lai
     tu dau, de giong het cach frontend (adapters/submissionQueue.js:
@@ -267,11 +320,18 @@ def guest_sections_can_thu_gio(data):
         he thong dang tam coi la "ranh ca tuan" (xem apply_section_time) - giai
         luc nay se ra lich khong dung rang buoc gio thuc cua GV.
       - hoac dang nam trong pending_section_ids: da khai nhung khong con khung
-        nao hop le (xung dot gio giua cac GV dong giang), submissions rong."""
+        nao hop le (xung dot gio giua cac GV dong giang), submissions rong.
+
+    `chi_xet`: tap section_id can xet (XEP THEO PHAM VI - xem domain/pham_vi.py).
+    Chan giai phai theo dung pham vi sap xep: xep rieng FTH ma van doi ca khoa
+    khai gio xong moi cho bam thi khong CTDT nao xep duoc phan cua minh, vi con
+    75 lop cua cac chuong trinh khac chua san sang."""
     pending = set(data["pending_section_ids"])
     return [
         s for s in data["sections"].values()
         if s.get("teacher_type") == "GUEST"
+        and khoa_phai_xep(s)
+        and (chi_xet is None or s["id"] in chi_xet)
         and (
             data["teachers"].get(s["teacher_id"], {}).get("placeholder")
             or s.get("availability_assumed")
@@ -280,9 +340,225 @@ def guest_sections_can_thu_gio(data):
     ]
 
 
-def solve_guest_phase(data, time_limit_s=30):
+def _muc_tieu(model, so_lop, dat_duoc, vi_pham_kv, max_day_load, vi_pham_sv=()):
+    """Ham muc tieu chung cua ca hai pha, BON muc uu tien theo THU TU TU DIEN:
+
+        1. XEP DUOC nhieu buoi nhat  (tuyet doi - khong bao gio danh doi)
+        2. It cap lop bat SINH VIEN mot nhom hoc hai cho cung luc nhat
+           (xem _rang_buoc_nhom_sinh_vien)
+        3. It cap (GV, ngay) bi dinh HAI CO SO nhat   (xem _rang_buoc_khu_vuc)
+        4. Tai cua ngay nang nhat thap nhat - dan deu ra ca tuan
+
+    Viet bang trong so chu khong giai bon lan: he so cua muc tren phai lon hon
+    TONG GIA TRI TOI DA ma moi muc duoi cong lai co the dat, thi khong to hop nao
+    o muc duoi bu noi mot don vi o muc tren.
+
+    Vi sao SINH VIEN dung tren KHU VUC: mot buoi bi trung khu vuc thi giang vien
+    con di chuyen duoc (chi la rat vat va, va thuong con sua tay duoc sau); con
+    hai lop cung gio cua mot nhom sinh vien thi khong ai du hai cho mot luc -
+    lich do khong dung duoc, khong phai lich xau.
+
+    So vi pham toi da lay theo DUNG SO BIEN da tao (len(...)) chu khong uoc luong
+    theo so lop nhu ban dau: so cap (GV, ngay) hay so cap lop cung nhom deu co the
+    nhieu hon so lop, va uoc thap thi thu tu tu dien HONG am tham - solver duoc
+    phep danh doi mot bac tren de lay nhieu bac duoi."""
+    n_kv, n_sv = len(vi_pham_kv), len(vi_pham_sv)
+    w_kv = so_lop + 2                          # 1 vi pham nang hon moi cach dan ngay
+    w_sv = w_kv * (n_kv + 1) + (so_lop + 2)    # 1 vu trung SV nang hon moi to hop khu vuc
+    # 1 buoi mat cho nang hon tat ca cac muc duoi cong lai.
+    w_dat = w_sv * (n_sv + 1) + w_kv * (n_kv + 1) + (so_lop + 2)
+    return (w_dat * dat_duoc
+            - w_sv * sum(vi_pham_sv)
+            - w_kv * sum(vi_pham_kv)
+            - max_day_load)
+
+
+def _co_the_chong(mien_a, dur_a, mien_b, dur_b):
+    """Hai lop nay CO THE chong gio nhau khong, xet tren mien khoi diem cua chung?
+
+    Khong the thi khoi tao bien vi pham - tren du lieu that phan lon cap lop cung
+    nhom deu roi vao truong hop nay (khung gio cach xa nhau), tao bien cho ca
+    1567 cap la nang mo hinh vo ich."""
+    if not mien_a or not mien_b:
+        return False
+    b = sorted(mien_b)
+    for x in mien_a:
+        # Chong gio <=> ton tai y thoa  x - dur_b < y < x + dur_a
+        i = bisect.bisect_right(b, x - dur_b)
+        if i < len(b) and b[i] < x + dur_a:
+            return True
+    return False
+
+
+def _rang_buoc_nhom_sinh_vien(model, cap_can_ne, bien, co_dinh):
+    """Rang buoc MEM "sinh vien mot nhom (CTDT x Khoa) khong hoc hai lop cung luc".
+
+    Tra ve danh sach BoolVar `vi_pham`, moi cai la MOT CAP LOP dang chong gio.
+    Ben goi tru chung trong ham muc tieu.
+
+    Module nay khong biet gi ve CTDT/Khoa - luat gom nhom nam o
+    domain/nhom_sinh_vien.py va di vao day duoi dang `cap_can_ne`, dung nguyen tac
+    "scheduler_core khong import gi tu webapp" (xem docstring dau file va
+    khoa_phai_xep). Nho vay doi luat gom nhom khong phai dong vao mo hinh.
+
+    cap_can_ne: {(sid_a, sid_b): nhan_nhom} - cac cap KHONG duoc chong gio.
+    bien:       {sid: (start IntVar, placed BoolVar, duration, mien khoi diem)}
+    co_dinh:    {sid: (slot, duration)} - buoi da co cho ma pha nay khong dat lai
+                (ket qua Giai doan 1, hoac lop bi dong bang khi xep theo pham vi).
+
+    MEM chu khong CUNG, cung ly le voi _rang_buoc_khu_vuc: gio cua phan lon lop da
+    chot san trong file va trong so do da co san 25 cap trung nhau. Rang buoc cung
+    se lam ca bai toan vo nghiem va giao vu mat trang ket qua. Mem thi lich xau
+    nhat cung chi bang lich hien tai, con thuong thi solver tu tranh."""
+    vi_pham = []
+    for (a, b), _ten in sorted(cap_can_ne.items()):
+        va, vb = bien.get(a), bien.get(b)
+        ca, cb = co_dinh.get(a), co_dinh.get(b)
+        # Ca hai deu da co cho co dinh: pha nay khong dat lai cai nao, co bao vi
+        # pham cung khong doi duoc gi - de vong kiem tra ben ngoai bao ra.
+        if va and vb:
+            if not _co_the_chong(va[3], va[2], vb[3], vb[2]):
+                continue
+            v = model.NewBoolVar(f"trungsv_{a}_{b}")
+            # `truoc` chon THU TU: khong co no thi "khong chong gio" la mot phep
+            # HOAC hai ve, ma OnlyEnforceIf chi ap duoc cho MOT rang buoc.
+            truoc = model.NewBoolVar(f"trungsv_thutu_{a}_{b}")
+            model.Add(va[0] + va[2] <= vb[0]).OnlyEnforceIf([v.Not(), truoc, va[1], vb[1]])
+            model.Add(vb[0] + vb[2] <= va[0]).OnlyEnforceIf([v.Not(), truoc.Not(), va[1], vb[1]])
+            vi_pham.append(v)
+            continue
+        for bien_1, co_dinh_1 in ((va, cb), (vb, ca)):
+            if not (bien_1 and co_dinh_1):
+                continue
+            slot, dur = co_dinh_1
+            cho_phep = [x for x in bien_1[3]
+                        if x + bien_1[2] <= slot or slot + dur <= x]
+            if len(cho_phep) == len(bien_1[3]):
+                break  # khong the dam vao buoi co dinh do -> khong can bien nao
+            v = model.NewBoolVar(f"trungsv_{a}_{b}")
+            # Mien rong (moi khung gio deu dam vao) van hop le: rang buoc thanh
+            # sai, ep v = 1 hoac lop khong duoc xep - dung nhu y nghia can co.
+            model.AddLinearExpressionInDomain(
+                bien_1[0], cp_model.Domain.FromValues(cho_phep)
+            ).OnlyEnforceIf([v.Not(), bien_1[1]])
+            vi_pham.append(v)
+            break
+    return vi_pham
+
+
+def _rang_buoc_khu_vuc(model, data, ngay_bools, co_dinh, num_days):
+    """Rang buoc MEM "1 giang vien khong day 2 co so trong 1 ngay".
+
+    Tra ve danh sach BoolVar `vi_pham`, moi cai la mot cap (giang vien, ngay) bi
+    dinh ca hai co so. Ben goi TRU chung trong ham muc tieu.
+
+    MEM chu khong CUNG: gio cua phan lon lop da chot san trong file, ma khong it
+    cap trong so do von da vi pham san (do duoc 2 truong hop). Rang buoc cung se
+    lam ca bai toan vo nghiem va giao vu mat trang ket qua - dung cai gia da tra
+    mot lan o Giai doan 2 (xem chu thich cho on_day_bools). Mem thi lich xau nhat
+    cung chi la lich hien tai, con thuong thi solver tu tranh.
+
+    ngay_bools: {section_id: {ngay: [BoolVar]}} - "lop nay co roi vao ngay do khong".
+    co_dinh:    {(teacher_id, ngay): set(khu_vuc)} - tu cac buoi DA CO CHO ma pha
+                nay khong dat lai (dong bang / ket qua Giai doan 1). Thieu phan nay
+                thi xep rieng mot chuong trinh se khong thay lop cua chuong trinh
+                khac, va bao "khong vi pham" trong khi thuc te co."""
+    theo_gv = {}
+    for sid, theo_ngay in ngay_bools.items():
+        kv = khu_vuc(data["sections"].get(sid) or {})
+        if kv is None:
+            continue
+        for tid in (data["sections"][sid].get("teacher_ids")
+                    or [data["sections"][sid]["teacher_id"]]):
+            for ngay, bools in theo_ngay.items():
+                theo_gv.setdefault((tid, ngay), {}).setdefault(kv, []).extend(bools)
+
+    # Cac cap (GV, ngay) chi co the roi vao dung mot khu vuc thi khong can bien nao.
+    for khoa, kv_co_dinh in co_dinh.items():
+        for kv in kv_co_dinh:
+            theo_gv.setdefault(khoa, {}).setdefault(kv, [])
+
+    vi_pham = []
+    for (tid, ngay), theo_kv in theo_gv.items():
+        if len(theo_kv) < 2:
+            continue
+        co = []
+        for kv, bools in theo_kv.items():
+            if kv in co_dinh.get((tid, ngay), ()):
+                co.append(1)          # buoi da co cho o khu vuc nay - chac chan co mat
+                continue
+            if not bools:
+                continue
+            b = model.NewBoolVar(f"kv_{tid}_{ngay}_{abs(hash(kv)) % 10**6}")
+            model.AddMaxEquality(b, bools)   # OR: co it nhat mot buoi o khu vuc nay
+            co.append(b)
+        if len(co) < 2:
+            continue
+        v = model.NewBoolVar(f"vipham_kv_{tid}_{ngay}")
+        model.Add(sum(co) <= 1).OnlyEnforceIf(v.Not())
+        vi_pham.append(v)
+    return vi_pham
+
+
+def _trong_so_giu_cho(placed, uu_tien_giu):
+    """Trong so cua tung lop trong muc tieu "toi da hoa so buoi xep duoc".
+
+    Mac dinh moi lop nang bang nhau (=1) - dung nhu truoc. `uu_tien_giu` la cac
+    lop KHONG DUOC HY SINH: chung nang bang CA DAN cong mot, nen khong to hop lop
+    thuong nao bu noi viec mat mot lop trong nhom nay. Tuc mot thu tu tu dien
+    ("giu bang duoc nhom nay da, roi moi toi da hoa phan con lai") viet bang trong
+    so, khong phai giai hai lan.
+
+    DUNG DE LAM GI: khi XEP THEO PHAM VI (domain/pham_vi.py), lop cua chuong trinh
+    KHAC bi ghim vao dung cho no dang dung. Nhung ghim = thu hep mien, ma interval
+    van la Optional - solver hoan toan co the BO no de xep duoc them lop trong pham
+    vi. Do tren du lieu that: ep mot lop FTH chi con dung mot khung gio trung voi
+    lop ECE cua cung giang vien -> lop ECE bi hat ra khoi luoi. Dung cai ma tinh
+    nang nay sinh ra de tranh.
+
+    VI SAO KHONG DONG BANG CUNG (interval co dinh, khong Optional): hai buoi dong
+    bang chong gio nhau cua cung mot nguoi se lam mo hinh INFEASIBLE va MAT TRANG
+    ca ket qua - cai gia da tra mot lan o Giai doan 2 (xem chu thich cho on_day_bools).
+    Du lieu that co dong nhap trung, nen phai chon huong hong nhe: lop do roi vao
+    "khong xep duoc" kem ly do, chu khong lam ca bai toan vo nghiem."""
+    if not uu_tien_giu:
+        return {sid: 1 for sid in placed}
+    manh = len(placed) + 1
+    return {sid: (manh if sid in uu_tien_giu else 1) for sid in placed}
+
+
+def solve_guest_phase(data, time_limit_s=30, dong_bang=None, uu_tien_giu=None,
+                      cap_can_ne=None, gio_lop_pha_khac=None):
+    """dong_bang: cac buoi DA CO CHO ma pha nay khong duoc dung toi - dua vao mo
+    hinh nhu interval dat CUNG mot slot de vua chiem gio giang vien, vua chiem mot
+    phong. Nhan cung khuon lesson ma solve_resident_phase nhan qua
+    `frozen_guest_lessons` (id/slot/duration/roomType/teacherIds), nhung o day la
+    interval OPTIONAL co trong so rat nang chu khong CO DINH - xem chu thich ngay
+    tai cho tao interval, va _trong_so_giu_cho().
+
+    MAC DINH None = y het hanh vi cu (Giai doan 1 khong biet gi ve lop co huu, va
+    Giai doan 2 chay sau se ne no). Chi dung khi XEP THEO PHAM VI (xem
+    domain/pham_vi.py): luc do Giai doan 2 KHONG duoc phep dich cac lop co huu
+    ngoai pham vi de nhuong cho nua, nen Giai doan 1 phai biet truoc ho o dau -
+    khong thi mot buoi thinh giang cua pham vi de len lop co huu cua chuong trinh
+    khac va khong con ai go duoc.
+
+    cap_can_ne: {(sid_a, sid_b): nhan} - cac cap lop CUNG NHOM SINH VIEN, khong
+    duoc chong gio (rang buoc mem, xem _rang_buoc_nhom_sinh_vien). MAC DINH None =
+    khong xet, y het hanh vi cu. Luat gom nhom nam o domain/nhom_sinh_vien.py.
+
+    gio_lop_pha_khac: {section_id: slot} - gio cua cac lop CO HUU ma Giai doan 2
+    se khong doi duoc (gio chot trong file, hoac giao vu da ghim tay). CHI dung
+    cho rang buoc nhom sinh vien, khong dung vao GV/phong - khac han `dong_bang`.
+
+    Vi sao can: pha nay von khong biet gi ve lop co huu, va do la co y - GD2 chay
+    sau se ne no. Nhung "ne" chi lam duoc voi lop GD2 con quyen dich; lop co huu
+    da chot gio thi khong. Khong bao truoc thi GD1 dat mot lop thinh giang de len
+    dung o do va KHONG CON AI GO DUOC - do tren du lieu that: "Ky nang bo tro"
+    (BCSE/VJU2025) de len "Quan tri kinh doanh" da chot Thu 6 tiet 3."""
     p = data["params"]
-    guest_sections = [s for s in data["sections"].values() if s["teacher_type"] == "GUEST"]
+    guest_sections = [s for s in data["sections"].values()
+                      if s["teacher_type"] == "GUEST" and khoa_phai_xep(s)]
 
     model = cp_model.CpModel()
     starts, placed = {}, {}
@@ -293,12 +569,59 @@ def solve_guest_phase(data, time_limit_s=30):
     # HOC CHUNG: ca nhom la MOT buoi -> chi DAI DIEN gop mat trong NoOverlap
     # (khong tu bao trung voi chinh minh) va Cumulative (chi ton 1 phong), con
     # cac thanh vien bi rang buoc BANG dai dien o cuoi vong lap.
+    ngay_bools = {}    # sid -> {ngay: [BoolVar]} - cho rang buoc khu vuc
     dai_dien = dai_dien_hoc_chung(data)
     gv_cua_nhom = {}   # sid dai dien -> hop teacher_ids cua CA NHOM
     for s in guest_sections:
         dd = dai_dien.get(s["id"])
         if dd is not None:
             gv_cua_nhom.setdefault(dd, set()).update(s.get("teacher_ids") or [s["teacher_id"]])
+
+    # Buoi bi DONG BANG (chi co khi xep theo pham vi): interval co dinh, vao ca
+    # rang buoc GV lan rang buoc phong - hai thu ma pha nay se pha neu khong biet.
+    # HOC CHUNG chi dong bang DAI DIEN, y het solve_resident_phase: dong bang ca
+    # nhom la hai interval CO DINH trung khit nhau cung vao AddNoOverlap cua cung
+    # mot nguoi -> mo hinh INFEASIBLE ngay.
+    dong_bang_hien_dien = {}   # sid -> BoolVar "buoi dong bang nay CO duoc ton trong"
+    # Buoi da co cho ma pha nay khong dat lai - lop cua pham vi khac phai NE gio
+    # cua chung, ke ca ve phia sinh vien. Lay TAT CA (khong loc dai dien hoc chung
+    # nhu vong duoi): mot cap can ne co the tro thang vao mot thanh vien.
+    co_dinh_sv = {
+        sid: (slot, (data["sections"].get(sid) or {}).get("duration", p["duration"]))
+        for sid, slot in (gio_lop_pha_khac or {}).items() if slot is not None
+    }
+    co_dinh_sv.update({g["id"]: (g["slot"], g.get("duration", p["duration"]))
+                       for g in (dong_bang or [])})
+    bien_sv = {}
+    for g in (dong_bang or []):
+        dd = dai_dien.get(g["id"])
+        if dd is not None and dd != g["id"]:
+            continue
+        # OPTIONAL chu khong CO DINH, du day la buoi "khong duoc dong toi".
+        #
+        # Hai buoi dong bang chong gio nhau cua CUNG mot giang vien se lam
+        # AddNoOverlap vo nghiem NGAY -> ca lan giai mat trang, dung cai gia da
+        # tra mot lan o Giai doan 2 (xem chu thich cho on_day_bools). Ma tap dong
+        # bang KHONG dam bao sach: gio cua chung co the den tu `original_slot`
+        # trong file, ma file that co dong nhap trung dat cung mot o cho cung mot
+        # nguoi.
+        #
+        # Nen: cho phep bo, nhung dat trong so RAT NANG trong ham muc tieu (xem
+        # _trong_so_giu_cho) de solver chi bo khi that su khong con duong nao.
+        # Hong nhe = mot buoi bi bao ten trong `dongBangBiDay`; hong nang = khong
+        # co ket qua nao ca.
+        hien_dien = model.NewBoolVar(f"dongbang_co_{g['id']}")
+        dong_bang_hien_dien[g["id"]] = hien_dien
+        iv = model.NewOptionalFixedSizeIntervalVar(
+            g["slot"], g.get("duration", p["duration"]), hien_dien, f"dongbang_{g['id']}")
+        intervals_by_roomtype[g["roomType"]].append(iv)
+        gv = set(g.get("teacherIds") or [g["teacherId"]])
+        if dd is not None:
+            for sid2 in next((x for x in cac_nhom_hoc_chung(data) if x[0] == dd), []):
+                s2 = data["sections"].get(sid2) or {}
+                gv.update(s2.get("teacher_ids") or ([s2["teacher_id"]] if s2 else []))
+        for tid in gv:
+            intervals_by_teacher.setdefault(tid, []).append(iv)
 
     for s in guest_sections:
         sid = s["id"]
@@ -311,12 +634,18 @@ def solve_guest_phase(data, time_limit_s=30):
             model.Add(start == slot).OnlyEnforceIf(b)
             window_bools.append(b)
             day_load_terms[slot // p["slotsPerDay"]].append(b)
+            # Gom theo NGAY de rang buoc khu vuc biet "lop nay co roi vao ngay do
+            # khong" - GD1 khong co bien ngay rieng, ngay la he qua cua khung gio
+            # nao duoc chon.
+            ngay_bools.setdefault(sid, {}).setdefault(
+                slot // p["slotsPerDay"], []).append(b)
         model.Add(sum(window_bools) == 1).OnlyEnforceIf(is_placed)
         model.Add(sum(window_bools) == 0).OnlyEnforceIf(is_placed.Not())
         interval = model.NewOptionalFixedSizeIntervalVar(start, s["duration"], is_placed, f"iv_{sid}")
 
         starts[sid] = start
         placed[sid] = is_placed
+        bien_sv[sid] = (start, is_placed, s["duration"], windows)
         dd = dai_dien.get(sid)
         if dd is not None and dd != sid:
             continue  # thanh vien: rang buoc theo dai dien, khong chiem GV/phong rieng
@@ -355,8 +684,26 @@ def solve_guest_phase(data, time_limit_s=30):
     for d in range(p["numDays"]):
         if day_load_terms[d]:
             model.Add(sum(day_load_terms[d]) <= max_day_load)
-    big_weight = 10 * (len(guest_sections) + 1)
-    model.Maximize(big_weight * sum(placed.values()) - max_day_load)
+    kv_co_dinh = {}
+    for g in (dong_bang or []):
+        kv = khu_vuc(data["sections"].get(g["id"]) or {})
+        if kv is None:
+            continue
+        ngay = g["slot"] // p["slotsPerDay"]
+        for tid in (g.get("teacherIds") or [g["teacherId"]]):
+            kv_co_dinh.setdefault((tid, ngay), set()).add(kv)
+    vi_pham_kv = _rang_buoc_khu_vuc(model, data, ngay_bools, kv_co_dinh, p["numDays"])
+    vi_pham_sv = _rang_buoc_nhom_sinh_vien(model, cap_can_ne or {}, bien_sv, co_dinh_sv)
+
+    trong_so = _trong_so_giu_cho(placed, uu_tien_giu)
+    # Buoi DONG BANG nang y het lop "khong duoc hy sinh": chung deu la lop cua
+    # chuong trinh khac dang co cho, chi khac la pha nay khong co bien cho chung.
+    manh = len(placed) + 1
+    model.Maximize(_muc_tieu(
+        model, len(guest_sections),
+        dat_duoc=(sum(trong_so[sid] * v for sid, v in placed.items())
+                  + manh * sum(dong_bang_hien_dien.values())),
+        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit_s
@@ -392,6 +739,9 @@ def solve_guest_phase(data, time_limit_s=30):
                 "courseName": s.get("course_name"), "program": s["program"],
                 "programLabel": prog_label, **prog_meta, "coordinator": coordinator,
                 "roomType": s["room_type"], "day": day, "period": period,
+                # DIA DIEM (co so): giao vu phai doi chieu duoc "ngay do co bi day
+                # ca hai co so khong" ngay tren the buoi - xem khu_vuc().
+                "location": s.get("location"), "khuVuc": khu_vuc(s),
                 "slot": slot, "duration": s["duration"], "teacherType": "GUEST",
                 "usedWindowLabel": slot_label(slot, p["slotsPerDay"]),
                 "unusedFlexibleWindows": [slot_label(w, p["slotsPerDay"]) for w in unused_windows],
@@ -431,16 +781,34 @@ def solve_guest_phase(data, time_limit_s=30):
         "placedCount": len(lessons),
         "lessons": lessons,
         "unplaced": unplaced,
+        # Buoi dong bang ma pha nay buoc phai xep de len (tap dong bang tu no da
+        # co xung dot) - phai bao ten, khong duoc im lang. Rong trong moi truong
+        # hop binh thuong.
+        "dongBangBiDay": [sid for sid, b in dong_bang_hien_dien.items()
+                          if solver.Value(b) == 0],
     }
 
 
 def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_s=30,
-                         ghim_tay=None, bo_ghim=None):
+                         ghim_tay=None, bo_ghim=None, uu_tien_giu=None, cap_can_ne=None,
+                         gio_lop_pha_khac=None):
     """forbidden: dict {section_id: [danh sach slot bi tu choi]}
     ghim_tay: dict {section_id: slot} - giao vu keo-tha/ghim tay o man TKB.
     bo_ghim: set section_id - giao vu BAM "Bo ghim" o man TKB, tuc noi ro "cho he
     thong xep lai lop nay". Bo qua ghim theo `original_slot` cho cac lop do; app.py
     lo phan submissions (xem _mien_sau_khi_bo_ghim).
+
+    uu_tien_giu: tap section_id KHONG DUOC HY SINH de xep duoc lop khac (lop cua
+    chuong trinh NGOAI pham vi dang xep) - xem _trong_so_giu_cho().
+
+    cap_can_ne: {(sid_a, sid_b): nhan} - cac cap lop CUNG NHOM SINH VIEN, y het
+    solve_guest_phase. Buoi cua Giai doan 1 vao day duoi dang CO DINH: lop co huu
+    phai ne gio cua chung ve phia sinh vien, khong chi ve phia giang vien/phong.
+
+    gio_lop_pha_khac: {section_id: slot} - gio cua cac lop KHONG NAM TRONG PHA NAY
+    ma van chiem thoi gian cua sinh vien: lop do don vi khac dieu phoi da co gio
+    (domain/bo_qua.py). CHI dung cho rang buoc nhom sinh vien - chung khong chiem
+    giang vien cung khong chiem phong o day.
 
     ghim_tay dat domain THANG bang slot do, khong di qua valid_starts(): nho vay
     ghim duoc sang Thu 7/Chu nhat. Truoc day app.py ghim bang cach cam moi slot
@@ -449,7 +817,8 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
     p = data["params"]
     forbidden = forbidden or {}
     bo_ghim = bo_ghim or set()
-    resident_sections = [s for s in data["sections"].values() if s["teacher_type"] == "RESIDENT"]
+    resident_sections = [s for s in data["sections"].values()
+                         if s["teacher_type"] == "RESIDENT" and khoa_phai_xep(s)]
 
     model = cp_model.CpModel()
     starts, placed = {}, {}
@@ -489,6 +858,14 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
 
     on_day_by_section = {}  # sid -> [bool theo ngay] - dung cho muc tieu dan ngay (phu)
     pending_ids = set(data.get("pending_section_ids") or [])
+    # Buoi Giai doan 1 la CO DINH voi pha nay - xem _rang_buoc_nhom_sinh_vien.
+    co_dinh_sv = {
+        sid: (slot, (data["sections"].get(sid) or {}).get("duration", p["duration"]))
+        for sid, slot in (gio_lop_pha_khac or {}).items() if slot is not None
+    }
+    co_dinh_sv.update({g["id"]: (g["slot"], g.get("duration", p["duration"]))
+                       for g in frozen_guest_lessons})
+    bien_sv = {}
 
     # Hop GV cua tung nhom hoc chung o pha nay - dai dien mang theo ca nhom (xem
     # solve_guest_phase, cung mot ly le).
@@ -578,6 +955,7 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
 
         starts[sid] = start
         placed[sid] = is_placed
+        bien_sv[sid] = (start, is_placed, s["duration"], domain_starts)
         if khai_nhung_het_cho:
             # Khong xep duoc THAT (khung da khai khong con cho) - de solver bao ra
             # thay vi am tham xep ra ngoai khung GV da khai.
@@ -617,8 +995,29 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
         terms = [on_day_by_section[s["id"]][d] for s in resident_sections]
         if terms:
             model.Add(sum(terms) <= max_day_load)
-    big_weight = 10 * (len(resident_sections) + 1)
-    model.Maximize(big_weight * sum(placed.values()) - max_day_load)
+    # GD2 da co san bool theo ngay cho tung lop (on_day_by_section) - dung lai luon.
+    # Khu vuc CO DINH: cac buoi Giai doan 1 (frozen_guest_lessons) va lop co huu
+    # ngoai pham vi da bi ghim - pha nay khong dat lai chung nhung van phai dem.
+    kv_co_dinh = {}
+    for g in frozen_guest_lessons:
+        kv = khu_vuc(data["sections"].get(g["id"]) or {})
+        if kv is None:
+            continue
+        ngay = g["slot"] // p["slotsPerDay"]
+        for tid in (g.get("teacherIds") or [g["teacherId"]]):
+            kv_co_dinh.setdefault((tid, ngay), set()).add(kv)
+    vi_pham_kv = _rang_buoc_khu_vuc(
+        model, data, {sid: {d: [b] for d, b in enumerate(bs)}
+                      for sid, bs in on_day_by_section.items()},
+        kv_co_dinh, p["numDays"])
+
+    vi_pham_sv = _rang_buoc_nhom_sinh_vien(model, cap_can_ne or {}, bien_sv, co_dinh_sv)
+
+    trong_so = _trong_so_giu_cho(placed, uu_tien_giu)
+    model.Maximize(_muc_tieu(
+        model, len(resident_sections),
+        dat_duoc=sum(trong_so[sid] * v for sid, v in placed.items()),
+        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit_s
@@ -644,6 +1043,7 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
                 "programParts": section_program_names(data, s),
                 "facultyName": section_faculty_name(data, s),
                             "roomType": s["room_type"], "day": day, "period": period,
+                "location": s.get("location"), "khuVuc": khu_vuc(s),
                 "slot": slot, "duration": s["duration"], "teacherType": "RESIDENT", "status": "DRAFT",
             })
         else:

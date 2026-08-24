@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 // "Van de" von lam.
 const ORDER = [
   PROBLEM_TYPE.CLASH,
+  PROBLEM_TYPE.SINH_VIEN,
   PROBLEM_TYPE.DUPLICATE,
   PROBLEM_TYPE.MISSING_HOURS,
 ];
@@ -29,12 +30,67 @@ const ORDER = [
 // nhat (trung giang vien - lich sai that su); ba loai con lai giam dan.
 const TONE_BY_TYPE = {
   [PROBLEM_TYPE.CLASH]: "red",
+  // Cung mau do voi trung giang vien: hai loai deu la lich khong dung duoc.
+  [PROBLEM_TYPE.SINH_VIEN]: "red",
   [PROBLEM_TYPE.DUPLICATE]: "amber",
   [PROBLEM_TYPE.UNPLACED]: "violet",
   [PROBLEM_TYPE.MISSING_HOURS]: "slate",
 };
 
 const TAB = { VAN_DE: "van-de", UNPLACED: "unplaced" };
+
+// Lop chua ghi cot Khoa khong quy duoc ve nhom sinh vien nao nen KHONG duoc kiem
+// trung lich sinh vien. Phai noi ra ngay canh ket luan: "khong co van de nao" ma
+// im lang ve 63 lop chua kiem la mot cau SAI, khong phai mot cau ngan gon.
+function ChuaGhiKhoa({ so }) {
+  if (!so) return null;
+  return (
+    <p className="text-muted-foreground rounded-lg border border-dashed px-2.5 py-1.5 text-[11px]">
+      {so} lớp chưa ghi cột Khóa nên chưa kiểm được trùng lịch sinh viên — điền cột
+      Khóa ở "Dữ liệu học phần" là kiểm được ngay.
+    </p>
+  );
+}
+
+// VU MA MOI LOP LIEN QUAN DEU DA CHOT LICH: khong con viec gi de lam - muon go
+// phai Bo chot truoc, ma do la mot quyet dinh co y thuc chu khong phai viec hop
+// thu phai nhac. Khong xoa han: van phai tra cuu duoc khi ngoi dam phan lai voi
+// giang vien, nen de o mot muc THU GON cuoi danh sach.
+function DaChot({ items, activeId, onPick }) {
+  if (!items?.length) return null;
+  return (
+    <details className="rounded-lg border">
+      <summary className="hover:bg-muted/60 text-muted-foreground flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium">
+        <span>Đã chốt — không tính là vấn đề</span>
+        <span className="bg-muted rounded-md px-1.5 py-0.5 text-[11px] tabular-nums">
+          {items.length}
+        </span>
+      </summary>
+      <div className="space-y-1 border-t px-2 py-2">
+        <p className="text-muted-foreground text-[11px]">
+          Giờ của mọi lớp trong các vụ này đều đã chốt — hệ thống không đổi được cho tới khi
+          "Bỏ chốt học phần". Liệt kê ở đây để tra cứu.
+        </p>
+        {items.map((it) => (
+          <button
+            key={it.id}
+            type="button"
+            onClick={() => onPick?.(activeId === it.id ? null : it)}
+            aria-pressed={activeId === it.id}
+            title={it.detail}
+            className={cn(
+              "hover:bg-muted flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[12px] transition-colors",
+              activeId === it.id && "bg-muted font-medium",
+            )}
+          >
+            <span className="min-w-0 truncate">{it.title}</span>
+            <span className="text-muted-foreground shrink-0 tabular-nums">{it.whenShort}</span>
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 function Shell({ children }) {
   return (
@@ -106,6 +162,8 @@ export default function ProblemInbox({ inbox, activeId, onPick, onClear, onPlace
           <CircleCheck className="size-4 shrink-0" />
           {inbox?.daLoc ? "Phạm vi đang lọc không có vấn đề nào" : "Không có vấn đề nào"}
         </div>
+        <DaChot items={inbox?.daChotItems} activeId={activeId} onPick={onPick} />
+        <ChuaGhiKhoa so={inbox?.chuaGhiKhoaCount} />
       </Shell>
     );
   }
@@ -178,6 +236,7 @@ export default function ProblemInbox({ inbox, activeId, onPick, onClear, onPlace
               Không có vấn đề nào
             </div>
           )}
+          <ChuaGhiKhoa so={inbox?.chuaGhiKhoaCount} />
           {groups.map((g) => (
             <section key={g.type}>
               <h4 className="mb-1 flex items-center justify-between gap-2">
@@ -206,6 +265,7 @@ export default function ProblemInbox({ inbox, activeId, onPick, onClear, onPlace
                   // dong hon.
                   const isPair =
                     (it.type === PROBLEM_TYPE.CLASH ||
+                      it.type === PROBLEM_TYPE.SINH_VIEN ||
                       it.type === PROBLEM_TYPE.DUPLICATE) &&
                     it.sections?.length >= 2;
 
@@ -331,6 +391,8 @@ export default function ProblemInbox({ inbox, activeId, onPick, onClear, onPlace
               </div>
             </section>
           ))}
+
+          <DaChot items={inbox.daChotItems} activeId={activeId} onPick={onPick} />
         </div>
       )}
 

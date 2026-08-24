@@ -8,6 +8,7 @@ lai gio hien tai tu overrides thi ghi ro "chi hien thi, khong ghi lai vao s".
 """
 
 import scheduler_core as sc
+from domain import bo_qua
 from domain.chot import khoa_vi_da_chot
 from domain.hoc_chung import nhom_cua
 from domain.programs import KHOA_SPLIT_RE, tach_phan
@@ -111,6 +112,12 @@ def build_classes_list(data):
             "courseId": s.get("course_id"), "courseCode": course.get("code"),
             "courseName": course.get("name") or s.get("course_name"), "credits": course.get("credits"),
             "classCode": s.get("class_code"), "ltCredits": s.get("lt_credits"), "thCredits": s.get("th_credits"),
+            # Lop do DON VI KHAC dieu phoi, giao vu da bam bo qua: van gui ra
+            # (du lieu that, con phai xuat lai va bo danh dau duoc) nhung co nay
+            # cho bang biet de an di va cho solver biet de khong xep.
+            # Xem domain/bo_qua.py.
+            "boQua": bool(s.get("bo_qua")),
+            "donViDieuPhoi": bo_qua.la_don_vi_dieu_phoi(data, s),
             "cohort": s.get("cohort"), "program": s["program"],
             # Hien thi NGUYEN VAN nhu file ("BCSE+MJM"); ben trong lop thuoc CA HAI
             # chuong trinh (programIds) - xem programs.program_ids_cua_lop.
@@ -244,10 +251,19 @@ def build_data_response(data, extra=None):
             # nen dem "da nop" bi sai. duration de biet 1 window keo dai may tiet.
             "teacherType": s["teacher_type"],
             "duration": s["duration"],
+            # Lop do don vi khac dieu phoi da bam bo qua - man "Khung gio da bao"
+            # va phep dem "con N lop chua san sang" phai bo qua no, khong thi bam
+            # "Bo qua" xong nut Giai VAN bi khoa boi chinh 55 lop vua bo.
+            "boQua": bool(s.get("bo_qua")),
             "courseName": s.get("course_name"),
             "program": s["program"],
             "programLabel": sc.section_program_label(data, s),
             "programParts": sc.section_program_names(data, s),
+            # Khoa (cot "Khóa") tach san nhu programParts - de man hinh dem duoc
+            # "con bao nhieu lop cua FTH khoa 2026 chua khai gio" khi XEP THEO
+            # PHAM VI (xem frontend/src/adapters/phamVi.js). Khong co truong nay
+            # thi bo dem chi loc duoc theo CTDT, con Khoa thi chiu.
+            "cohortParts": tach_phan(s.get("cohort"), KHOA_SPLIT_RE),
             "coordinator": ", ".join(sc.section_coordinators(data, s)),
             "coordinators": sc.section_coordinators(data, s),
             "facultyId": data["program_faculty"][s["program"]],

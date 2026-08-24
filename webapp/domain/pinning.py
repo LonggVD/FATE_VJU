@@ -156,25 +156,34 @@ def ghim_gio_da_chot(data):
     }
 
 
-def solve_guest_with_overrides(data):
+def solve_guest_with_overrides(data, dong_bang=None, uu_tien_giu=None, cap_can_ne=None,
+                               gio_lop_pha_khac=None):
     """Ghim (dong 1) o Giai doan 1: thu hep TAM THOI danh sach khung gio da bao
     cua buoi bi ghim ve DUY NHAT 1 slot truoc khi goi solve_guest_phase(), roi
     tra lai nguyen ven sau do. Day la cach ghim KHONG can sua scheduler_core.py -
     ham do von da chon 1 slot tu dung window_bools cua data['submissions'][sid];
     thu hep domain ve 1 gia tri la ep no chi con 1 lua chon (dat o do, hoac khong
-    xep duoc neu xung dot rang buoc cung nhu NoOverlap/Cumulative voi buoi khac)."""
+    xep duoc neu xung dot rang buoc cung nhu NoOverlap/Cumulative voi buoi khac).
+
+    `dong_bang`, `uu_tien_giu` va `cap_can_ne` chi di thang xuong solve_guest_phase
+    - xem chu thich o do; day la duong duy nhat api/solve.py goi Giai doan 1 nen
+    cac tham so phai di qua."""
     guest_overrides = {
         sid: ov for sid, ov in STATE["overrides"].items()
         if data["sections"].get(sid, {}).get("teacher_type") == "GUEST"
     }
     if not guest_overrides:
-        return sc.solve_guest_phase(data)
+        return sc.solve_guest_phase(data, dong_bang=dong_bang, uu_tien_giu=uu_tien_giu,
+                                    cap_can_ne=cap_can_ne,
+                                    gio_lop_pha_khac=gio_lop_pha_khac)
 
     original = {sid: data["submissions"][sid] for sid in guest_overrides}
     try:
         for sid, ov in guest_overrides.items():
             data["submissions"][sid] = [ov["slot"]]
-        return sc.solve_guest_phase(data)
+        return sc.solve_guest_phase(data, dong_bang=dong_bang, uu_tien_giu=uu_tien_giu,
+                                    cap_can_ne=cap_can_ne,
+                                    gio_lop_pha_khac=gio_lop_pha_khac)
     finally:
         for sid, windows in original.items():
             data["submissions"][sid] = windows

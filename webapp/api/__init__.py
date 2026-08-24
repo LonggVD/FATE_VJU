@@ -6,6 +6,7 @@ quyet dinh nghiep vu nam ben domain/ - de sua mot luat khong phai mo tang route,
 va de biet loi nam o dau chi can nhin ten file.
 """
 
+from api.bo_qua import bp as bp_bo_qua
 from api.chot import bp as bp_chot
 from api.data import bp as bp_data
 from api.export import bp as bp_export
@@ -33,6 +34,7 @@ _TAT_CA = (
     bp_schedule,   # /api/{move-lesson,clear-override}, /api/manual/save-schedule
     bp_chot,       # /api/manual/course/<id>/chot
     bp_hoc_chung,  # /api/manual/hoc-chung
+    bp_bo_qua,     # /api/manual/bo-qua
     bp_export,     # /api/manual/export
 )
 

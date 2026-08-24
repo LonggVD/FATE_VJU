@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DAY_LABELS } from "../../adapters/dayPeriod";
 import { getColor } from "../../adapters/colorPalette";
 import { groupKeyOf, statusKeyOf, STATUS_COLORS } from "../../adapters/colorGrouping";
+import { chiaCotTheoNgay } from "../../adapters/luoiLayout";
 import LessonCard from "./LessonCard";
 
 const ROW_H = 60;
@@ -139,59 +140,9 @@ export default function LessonGridBoard({
     return map;
   }, [lessons]);
 
-  // Cung y tuong dayLayoutMap cua FE_SCHEDULE: greedy gan colIndex cho tung
-  // ngay de cac buoi trung gio hien canh nhau thay vi chong len. totalCols
-  // tinh theo CA CUM giao nhau bac cau (A trung B, B trung C -> A/B/C cung 1
-  // so cot), khong chi theo hang xom truc tiep - neu khong se bi lech/de len
-  // nhau (da phat hien va sua truoc do).
-  const layoutMap = useMemo(() => {
-    const result = {};
-    Object.values(byDay).forEach((dayLessons) => {
-      const withInterval = dayLessons.map((l) => ({ l, start: l.period, end: l.period + (l.duration || 1) }));
-      withInterval.sort((a, b) => a.start - b.start);
-
-      const cols = [];
-      withInterval.forEach((item) => {
-        let placed = false;
-        for (let c = 0; c < cols.length; c++) {
-          if (cols[c] <= item.start) {
-            item.colIndex = c;
-            cols[c] = item.end;
-            placed = true;
-            break;
-          }
-        }
-        if (!placed) {
-          item.colIndex = cols.length;
-          cols.push(item.end);
-        }
-      });
-
-      let cluster = [];
-      let clusterEnd = -Infinity;
-      const clusters = [];
-      withInterval.forEach((item) => {
-        if (item.start >= clusterEnd) {
-          if (cluster.length) clusters.push(cluster);
-          cluster = [];
-          clusterEnd = -Infinity;
-        }
-        cluster.push(item);
-        clusterEnd = Math.max(clusterEnd, item.end);
-      });
-      if (cluster.length) clusters.push(cluster);
-
-      clusters.forEach((members) => {
-        const totalCols = Math.max(...members.map((m) => m.colIndex)) + 1;
-        members.forEach((m) => { m.totalCols = totalCols; });
-      });
-
-      withInterval.forEach((item) => {
-        result[item.l.id] = { colIndex: item.colIndex, totalCols: item.totalCols };
-      });
-    });
-    return result;
-  }, [byDay]);
+  // Chia cot cho cac buoi trung gio - THUAT TOAN nam o adapters/luoiLayout.js
+  // vi file Excel xuat ra tu luoi phai co dung bo cuc nay (xem adapters/xuatLuoi.js).
+  const layoutMap = useMemo(() => chiaCotTheoNgay(lessons), [lessons]);
 
   // Do rong PX cho tung ngay - lay theo so cot dong nhat trong ngay do.
   //
@@ -394,9 +345,11 @@ export default function LessonGridBoard({
                       // popover (hint) la state noi bo cua LessonCard - phai dong
                       // no o chinh onDragStart cua the, chuyen event ra ngoai wrapper
                       // roi moi bat lai thi khong con biet popover nao dang mo.
-                      canDrag={canDrag}
+                      // Lop do don vi khac dieu phoi: khoa KHONG duoc doi gio
+                      // cua ho, chi duoc nhin (xem webapp/domain/bo_qua.py).
+                      canDrag={canDrag && !lesson.boQua}
                       onDragStart={
-                        canDrag
+                        canDrag && !lesson.boQua
                           ? (e) => {
                               e.dataTransfer.setData("text/plain", String(lesson.id));
                               e.dataTransfer.effectAllowed = "move";

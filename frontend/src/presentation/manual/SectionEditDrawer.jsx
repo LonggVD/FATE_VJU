@@ -55,7 +55,7 @@ function formFromClass(c) {
 // onOpenTeacher: mo ngan cua MOT giang vien trong lop (de sua thong tin/khai gio
 // co the day) - trang cha giu state ngan nao dang mo nen phai di qua props.
 export default function SectionEditDrawer({ data, section, onClose, onDuplicated, onOpenTeacher }) {
-  const { loading, addManualTeacher, addManualCourse, addManualSection, updateManualSection, deleteManualSection } = useAppData();
+  const { loading, addManualTeacher, addManualCourse, addManualSection, updateManualSection, deleteManualSection, doBoQua } = useAppData();
   const [form, setForm] = useState(section ? formFromClass(section) : emptyForm());
   const [error, setError] = useState(null);
   const [showAddTeacher, setShowAddTeacher] = useState(false);
@@ -498,6 +498,45 @@ export default function SectionEditDrawer({ data, section, onClose, onDuplicated
               )}
             </FormRow>
           </DrawerSection>
+
+          {/* BỎ QUA MỘT LỚP — trước đây chỉ bỏ qua được cả cụm "lớp do đơn vị
+              khác điều phối" ở đầu màn (một nút, một danh sách hệ thống tự đề
+              xuất). Nhưng lý do bỏ qua không chỉ có một: môn linh động chỉ ghi
+              vào cho có trong danh sách đăng ký cũng là lớp khoa không xếp, và
+              nó không nằm trong danh sách đề xuất nào cả.
+
+              Đặt ngay dưới "Hình thức" vì đó là chỗ người dùng vừa trả lời "lớp
+              này học kiểu gì" — câu tiếp theo tự nhiên là "vậy có xếp nó không".
+
+              Bấm là ĂN NGAY, không đợi "Lưu": đây là một hành động riêng chứ
+              không phải một ô của biểu mẫu, y như "Xóa lớp"/"Thêm buổi khác". */}
+          {section && (
+            <DrawerSection
+              title="Có xếp lớp này không?"
+              hint={"Bỏ qua = loại lớp khỏi bài toán: không chiếm giảng viên, không chiếm phòng, "
+                + "không bị báo trùng, và không hiện trên lưới thời khóa biểu. Dữ liệu vẫn nguyên "
+                + "trong bảng và vẫn xuất Excel được — bỏ đánh dấu là hiện lại y nguyên."}
+            >
+              <Label htmlFor="sec-bo-qua" className="text-sm font-normal">
+                <Checkbox
+                  id="sec-bo-qua"
+                  checked={!!section.boQua}
+                  disabled={loading}
+                  onCheckedChange={(v) => doBoQua([section.sectionId], v === true)}
+                />
+                Bỏ qua lớp này — khoa không xếp
+              </Label>
+              {/* Lớp học chung là MỘT buổi dạy, bỏ qua nửa nhóm là vô nghĩa nên
+                  backend kéo cả nhóm đi theo (domain/bo_qua.py: _lan_hoc_chung).
+                  Phải nói trước, không thì bấm một lớp mà mất ba. */}
+              {section.hocChungWith?.length > 0 && (
+                <p className="text-muted-foreground text-xs">
+                  Lớp này học chung một buổi với {section.hocChungWith.length} lớp khác — cả nhóm
+                  sẽ được bỏ qua cùng.
+                </p>
+              )}
+            </DrawerSection>
+          )}
 
           <details className="rounded-lg border">
             <summary className="hover:bg-muted/60 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium">

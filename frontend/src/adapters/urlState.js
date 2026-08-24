@@ -7,7 +7,7 @@
 
 import { DEFAULT_FILTER } from "./scheduleView";
 
-const BOOL_KEYS = ["guest", "resident", "onlyProblems"];
+const BOOL_KEYS = ["guest", "resident", "onlyProblems", "chiXemPhamVi"];
 
 export function readUrlState() {
   const raw = window.location.hash.replace(/^#/, "");
@@ -20,6 +20,16 @@ export function readUrlState() {
     if (k === "p" || k === "s") continue;
     if (!(k in filter)) continue;
     filter[k] = BOOL_KEYS.includes(k) ? v === "1" : v;
+  }
+
+  // LINK CU: hoi "Theo khoá" con la mot scope rieng (#p=schedule&scope=cohort&
+  // scopeValue=VJU2024). Nay Khoá la mot o loc ghep duoc voi chuong trinh (xem
+  // adapters/scheduleView.js) - chuyen thang sang o do thay vi de link cu mo ra
+  // mot man khong loc gi va nguoi gui link tuong nguoi nhan dang nhin cung thu.
+  if (q.get("scope") === "cohort") {
+    filter.scope = DEFAULT_FILTER.scope;
+    filter.scopeValue = "";
+    filter.khoa = q.get("scopeValue") || "";
   }
   return { page, sub, filter };
 }

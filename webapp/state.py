@@ -36,6 +36,11 @@ STATE = {
     # Ban vua doc tu file, CHUA ap dung (buoc xem truoc) - xem
     # api/lecturers.py: api_manual_lecturers_preview.
     "co_huu_pending": None,
+    # PHAM VI XEP cua lan giai gan nhat: {"programs": [...], "cohorts": [...]} hoac
+    # None (= toan khoa). Giu o day de Giai doan 2 chay dung pham vi ma Giai doan 1
+    # da dong bang, va de tai lai trang van biet dang xep cho chuong trinh nao.
+    # Xem domain/pham_vi.py.
+    "pham_vi": None,
     # MOC HOAN TAC cho nut "Huy thay doi" o man Thoi khoa bieu: ban chup toan bo
     # trang thai tai lan LUU gan nhat (va lan nap file dau tien). Xem domain/hoan_tac.py.
     "moc_hoan_tac": None,
@@ -58,3 +63,6 @@ def reset_ket_qua():
     STATE["residentResult"] = None
     STATE["overrides"] = {}
     STATE["bo_ghim"] = set()
+    # Pham vi tro toi ten CTDT/Khoa cua BO CU - bo moi co the khong con chuong
+    # trinh do, giu lai la lan giai sau ra 0 lop ma khong hieu vi sao.
+    STATE["pham_vi"] = None

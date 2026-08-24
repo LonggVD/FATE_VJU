@@ -8,18 +8,43 @@
 // cuon khi the hien du thong tin ca hoc.
 
 import { lessonToTimetableItem, mergeGuestAndResidentLessons } from "./lessonAdapter";
+import { buoiThuoc, coPhamVi, moTa as moTaPhamVi } from "./phamVi";
 
-export const SCOPE = { ALL: "all", PROGRAM: "program", TEACHER: "teacher", COHORT: "cohort" };
+// KHÓA KHÔNG PHẢI MỘT SCOPE. Trước đây "Theo chương trình" và "Theo khoá" là hai
+// chế độ LOẠI TRỪ nhau, nên không ai xem được "FTH khoá 2024" — mà đó mới là một
+// nhóm người học có thật; còn "khoá 2024" một mình thì gộp sinh viên của 8 chương
+// trình khác nhau vào một lưới, đọc ra toàn vụ trùng không có thật (xem
+// adapters/nhomSinhVien.js). Nay Khoá là một ô lọc RIÊNG, ghép được với chương
+// trình, và danh sách khoá đi theo chương trình đang chọn.
+export const SCOPE = { ALL: "all", PROGRAM: "program", TEACHER: "teacher" };
 
 export const DEFAULT_FILTER = {
   scope: SCOPE.ALL,
   scopeValue: "",
+  // Khoá (VJU2026...) - ghép ĐƯỢC với scope, không thay thế nó.
+  khoa: "",
   guest: true,
   resident: true,
   search: "",
   colorBy: "status",
   onlyProblems: false,
+  // Chi hien cac buoi thuoc PHAM VI DANG XEP (chon o PhamViXepPanel). Khong luu
+  // chinh pham vi vao bo loc ma chi luu mot co bat/tat: pham vi doi thi cai
+  // dang xem phai doi theo ngay, khong om mot ban sao cu.
+  chiXemPhamVi: false,
 };
+
+// Buoi nay va mot buoi khac CUNG GIANG VIEN, CUNG NGAY nhung KHAC CO SO -> tra ve
+// ten co so kia. Doc tu chinh vu KHAC_CO_SO cua hop thu (adapters/problemInbox.js)
+// chu khong quet lai: mot luat chi duoc co mot ban.
+function coSoKhacCungNgay(lesson, problems) {
+  const vu = (problems ?? []).find((p) => p.type === "KHAC_CO_SO");
+  if (!vu) return null;
+  const khac = (vu.sections ?? []).find(
+    (x) => x.khuVuc && x.khuVuc !== lesson.khuVuc,
+  );
+  return khac ? khac.location || khac.khuVuc : null;
+}
 
 // Buoi "co van de" = nam trong bat ky vu nao cua hop thu.
 function buildProblemSectionMap(inbox) {
@@ -33,7 +58,7 @@ function buildProblemSectionMap(inbox) {
   return map;
 }
 
-export function buildScheduleView({ data, guestResult, residentResult, inbox, filter }) {
+export function buildScheduleView({ data, guestResult, residentResult, inbox, filter, phamVi }) {
   const f = { ...DEFAULT_FILTER, ...(filter ?? {}) };
   const numDays = data?.numDays ?? 7;
   const slotsPerDay = data?.slotsPerDay ?? 12;
@@ -76,6 +101,10 @@ export function buildScheduleView({ data, guestResult, residentResult, inbox, fi
       programParts: programPartsById.get(l.id) ?? [],
       problems: problemMap.get(l.id) ?? [],
       hasProblem: problemMap.has(l.id),
+      // Ten CO SO KHAC ma chinh giang vien nay con phai day trong cung ngay -
+      // popup chi tiet in thang ra de giao vu doi chieu duoc ngay, khong phai mo
+      // hop thu van de roi tu ghep. null = khong sao.
+      khacCoSo: coSoKhacCungNgay(l, problemMap.get(l.id)),
       override,
       isPinned: !!override,
       hocChungId: l.hocChungId ?? null,
@@ -140,7 +169,13 @@ export function buildScheduleView({ data, guestResult, residentResult, inbox, fi
       const tids = l.teacherIds?.length ? l.teacherIds : [l.teacherId];
       if (!tids.some((t) => String(t) === String(f.scopeValue))) return false;
     }
-    if (f.scope === SCOPE.COHORT && f.scopeValue && !l.cohortParts.includes(f.scopeValue)) return false;
+    // Khoá lọc ĐỘC LẬP với scope nên "FTH" + "VJU2024" giao nhau đúng một nhóm
+    // người học; link cũ #scope=cohort được urlState chuyển về đúng ô này.
+    if (f.khoa && !l.cohortParts.includes(f.khoa)) return false;
+    // PHAM VI XEP - doc lap voi bo loc "Xem" o tren: mot ben la "toi dang xep cho
+    // ai", mot ben la "toi dang muon nhin gi". Ket hop duoc ca hai (vd dang xep
+    // FTH nhung muon soi rieng mot GV cua FTH).
+    if (f.chiXemPhamVi && coPhamVi(phamVi) && !buoiThuoc(l, phamVi)) return false;
     if (f.onlyProblems && !l.hasProblem) return false;
     if (!q) return true;
     return (
@@ -185,13 +220,29 @@ export function buildScheduleView({ data, guestResult, residentResult, inbox, fi
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   // Khoa moi nhat len dau (VJU2026 truoc VJU2023) - giao vu hay xem khoa moi.
-  const cohorts = [...new Set(withFlags.flatMap((l) => l.cohortParts))].sort().reverse();
+  //
+  // LOC THEO CHUONG TRINH dang chon: xem FTH thi o Khoa chi nen liet ke khoa FTH
+  // thuc su co lop, khong phai ca 8 khoa cua toan khoa roi chon nham mot khoa
+  // khong co lop nao va tuong luoi hong. Cung luat voi PhamViXepPanel (o "Xep
+  // cho") - hai cho hoi cung mot cau thi phai ra cung mot danh sach.
+  const cohorts = [
+    ...new Set(
+      withFlags
+        .filter((l) => !(f.scope === SCOPE.PROGRAM && f.scopeValue)
+          || l.programParts.includes(f.scopeValue))
+        .flatMap((l) => l.cohortParts),
+    ),
+  ].sort().reverse();
 
   return {
     lessons,
     totalLessons: withFlags.length,
-    guestCount: lessons.filter((l) => l.teacherType === "GUEST").length,
-    residentCount: lessons.filter((l) => l.teacherType === "RESIDENT").length,
+    // Dem lop CUA KHOA: buoi cua don vi khac dieu phoi (boQua) co mat tren luoi
+    // de khong ai xep de vao, nhung no khong phai phan viec cua khoa nen khong
+    // duoc cong vao con so tien do.
+    guestCount: lessons.filter((l) => l.teacherType === "GUEST" && !l.boQua).length,
+    residentCount: lessons.filter((l) => l.teacherType === "RESIDENT" && !l.boQua).length,
+    donViKhacCount: lessons.filter((l) => l.boQua).length,
     problemCount: lessons.filter((l) => l.hasProblem).length,
     grid,
     idsAt,
@@ -202,17 +253,25 @@ export function buildScheduleView({ data, guestResult, residentResult, inbox, fi
     numDays,
     slotsPerDay,
     filter: f,
+    // Mang theo de scopeLabel/thanh loc goi ten duoc pham vi dang xep.
+    phamVi: phamVi ?? null,
   };
 }
 
 // Nhan gon cho biet dang xem pham vi nao - dung o thanh tieu de.
 export function scopeLabel(view, data) {
   const f = view.filter;
-  if (f.scope === SCOPE.PROGRAM && f.scopeValue) return f.scopeValue;
-  if (f.scope === SCOPE.COHORT && f.scopeValue) return `Khoá ${f.scopeValue}`;
+  // Dang xem dung phan minh xep: goi thang ten pham vi, khong bao "Toan khoa".
+  if (f.chiXemPhamVi && coPhamVi(view.phamVi)) return moTaPhamVi(view.phamVi);
+  const khoa = f.khoa ? `Khoá ${f.khoa}` : "";
+  // "FTH · Khoá VJU2024" - dung mot nhom nguoi hoc, doc la biet ngay dang nhin ai.
+  if (f.scope === SCOPE.PROGRAM && f.scopeValue) {
+    return [f.scopeValue, khoa].filter(Boolean).join(" · ");
+  }
   if (f.scope === SCOPE.TEACHER && f.scopeValue) {
     const t = view.teachers.find((x) => String(x.id) === String(f.scopeValue));
-    return t?.name ?? `GV #${f.scopeValue}`;
+    return [t?.name ?? `GV #${f.scopeValue}`, khoa].filter(Boolean).join(" · ");
   }
+  if (khoa) return `Toàn khoa · ${khoa}`;
   return `Toàn khoa · ${data?.numPrograms ?? "?"} chương trình`;
 }

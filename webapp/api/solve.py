@@ -4,12 +4,29 @@
 Thu tu bat buoc: GD1 xep thinh giang theo khung gio ho da bao -> dong bang ket
 qua do -> GD2 ghep co huu vao cho con lai. Ca hai pha deu chay trong `with
 tam_bo_ghim(...)` de nhung lop giao vu vua bam "Bo ghim" that su duoc xep lai.
+
+NHOM SINH VIEN (CTDT x Khoa): ca hai pha deu nhan `cap_can_ne` - cac cap lop ma
+sinh vien khong the hoc ca hai neu chung cung gio. Rang buoc MEM trong CP-SAT
+(xem scheduler_core._rang_buoc_nhom_sinh_vien), luat gom nhom o
+domain/nhom_sinh_vien.py.
+
+LOP DO DON VI KHAC DIEU PHOI da co gio: khong vao model (khoa khong duoc xep lai
+chung) nhung di vao ca hai pha duoi dang VAT CAN CO DINH cua nhom sinh vien, va
+duoc gan lai vao ket qua de van hien tren luoi. Xem domain/bo_qua.py.
+
+PHAM VI XEP (body {"phamVi": {"programs": [...], "cohorts": [...]}}): giai cho
+RIENG mot chuong trinh dao tao + cac khoa cua no. Khong truyen = toan khoa, dung
+y het hanh vi cu. Toan bo luat nam o domain/pham_vi.py - o day chi doc request,
+goi domain, dong goi response.
 """
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 from api.common import can_du_lieu, loi
-from domain.luoi import attach_ca_hai, attach_override_metadata, dong_bo_ket_qua
+from domain import nhom_sinh_vien as nsv
+from domain import pham_vi as pv
+from domain.luoi import (attach_ca_hai, attach_override_metadata, dong_bo_ket_qua,
+                         gan_buoi_don_vi_khac)
 from domain.pinning import (ghim_tay_o_giai_doan_2, solve_guest_with_overrides,
                             tam_bo_ghim)
 from state import STATE
@@ -19,26 +36,79 @@ import scheduler_core as sc
 bp = Blueprint("solve", __name__)
 
 
+def _doc_pham_vi():
+    """Pham vi cua lan bam nay. Body rong -> giu pham vi cua lan giai truoc.
+
+    Vi sao giu lai: Giai doan 2 phai chay DUNG pham vi cua Giai doan 1 (GD1 da
+    dong bang lop ngoai pham vi roi), ma frontend cu chi POST khong kem body.
+    Giu o STATE thi ban cu van chay dung, va tai lai trang khong mat pham vi."""
+    body = request.get_json(silent=True) or {}
+    if "phamVi" not in body:
+        return STATE.get("pham_vi")
+    return pv.chuan_hoa(body.get("phamVi"))
+
+
+def _bo_du_lieu_cua_pham_vi(data, pham_vi):
+    """(tap section_id thuoc pham vi, gio dang hien truoc khi giai)."""
+    return pv.sids_thuoc(data, pham_vi), pv.gio_truoc_khi_giai(data)
+
+
 @bp.post("/api/solve-guest")
 @can_du_lieu
 def api_solve_guest(data):
     """Giai doan 1: xep cac lop THINH GIANG theo khung gio da bao."""
+    pham_vi = _doc_pham_vi()
+    trong, gio_truoc = _bo_du_lieu_cua_pham_vi(data, pham_vi)
+
     # CHAN giai khi con lop chua san sang: hoac chua co GV THAT (con la cho
     # trong), hoac co GV nhung chua bao gio THAT - ca hai deu khien solver phai
     # "danh tam" (gan cho trong, hoac coi la ranh ca tuan), ra mot lich khong
     # dung dieu kien thuc te. Dieu phoi vien/CTDT phai xu ly xong (man "Chuẩn bị
     # dữ liệu → Học phần") truoc khi xep, khong duoc bo qua buoc nay.
-    con_thieu = sc.guest_sections_can_thu_gio(data)
+    #
+    # Chi xet trong PHAM VI: lop chua san sang cua chuong trinh khac khong phai
+    # viec cua lan bam nay (chung bi dong bang, khong duoc xep lai).
+    con_thieu = sc.guest_sections_can_thu_gio(data, chi_xet=trong if pham_vi else None)
     if con_thieu:
+        pham = f" của {pv.mo_ta(pham_vi)}" if pham_vi else ""
         return loi(
-            f"Còn {len(con_thieu)} lớp thỉnh giảng chưa sẵn sàng (thiếu giảng viên hoặc thiếu "
-            "giờ) — xử lý hết ở 'Chuẩn bị dữ liệu → Học phần' trước khi xếp.",
+            f"Còn {len(con_thieu)} lớp thỉnh giảng{pham} chưa sẵn sàng (thiếu giảng viên hoặc "
+            "thiếu giờ) — xử lý hết ở 'Chuẩn bị dữ liệu → Học phần' trước khi xếp.",
             missingCount=len(con_thieu),
         )
+
     with tam_bo_ghim(data):
-        result = solve_guest_with_overrides(data)
+        with pv.ghim_ngoai_pham_vi(data, trong, gio_truoc):
+            # Giai doan 1 von khong biet gi ve lop CO HUU (GD2 chay sau se ne no).
+            # Xep theo pham vi thi GD2 khong con quyen dich lop co huu NGOAI pham
+            # vi nua, nen phai bao truoc cho GD1 biet ho o dau.
+            result = solve_guest_with_overrides(
+                data,
+                dong_bang=_co_huu_ngoai_pham_vi(data, trong, gio_truoc) if pham_vi else None,
+                # Lop thinh giang cua chuong trinh KHAC: da ghim vao cho cu, va
+                # them mot lop bao ve nua - khong duoc hy sinh de xep lop cua pham
+                # vi nay. Xem domain/pham_vi.khong_duoc_hy_sinh.
+                uu_tien_giu=pv.khong_duoc_hy_sinh(data, trong, gio_truoc, "GUEST") if pham_vi else None,
+                # Cac cap lop cung nhom sinh vien - tinh tren TOAN KHOA ke ca khi
+                # xep theo pham vi: lop cua pham vi cung phai ne lop cua chuong
+                # trinh khac ma sinh vien cua no cung hoc ("FTH.ESAS" chung nguoi
+                # hoc voi ca hai ben).
+                cap_can_ne=nsv.cac_cap_can_ne(data),
+                # Gio cua lop CO HUU ma Giai doan 2 se khong doi duoc - GD1 phai
+                # biet de khong de lop thinh giang len dung o do (chi ve phia sinh
+                # vien; GV/phong van do GD2 lo nhu cu) - CONG voi gio cua lop do
+                # don vi khac dieu phoi: khoa khong xep chung nhung sinh vien van
+                # dang hoc luc do that.
+                gio_lop_pha_khac={**_gio_co_huu_khong_doi_duoc(data),
+                                  **nsv.gio_lop_khong_xep(data)})
+    pv.bo_gio_bia_them(result, trong, gio_truoc)
+    # Solver khong biet gi ve lop do don vi khac dieu phoi - gan lai de chung van
+    # hien tren luoi sau khi giai (xem domain/luoi.gan_buoi_don_vi_khac).
+    gan_buoi_don_vi_khac(data, result, "GUEST")
+    result["phamVi"] = pv.tom_tat(data, pham_vi, trong, result, "GUEST", gio_truoc)
     attach_override_metadata(data, result, "GUEST")
     STATE["guestResult"] = result
+    STATE["pham_vi"] = pham_vi
 
     # NGHIEM cua Giai doan 2 khong con hieu luc: no duoc tinh tu vi tri cac buoi
     # thinh giang vua doi (xem solve_resident_phase, tham so frozen_guest_lessons).
@@ -54,9 +124,62 @@ def api_solve_guest(data):
     # co dinh/ghim, gan initial=True nen thanh tien trinh van bao buoc 3 "chua chay"
     # va nut buoc 3 van la "Giai" (xem WorkflowStrip), khong ai hieu nham day la
     # ket qua da ghep.
-    STATE["residentResult"] = None
+    #
+    # XEP THEO PHAM VI thi KHONG duoc huy: nghiem GD2 cua cac chuong trinh KHAC
+    # van con nguyen gia tri (GD1 vua roi chi dich duoc lop thinh giang trong pham
+    # vi, va no da dong bang lop co huu ngoai pham vi de khong dam vao ai). Huy sach
+    # la 80 buoi cua chuong trinh khac mat cho, dung cai ma tinh nang nay sinh ra de
+    # tranh.
+    if not pham_vi:
+        STATE["residentResult"] = None
     dong_bo_ket_qua(data, chi_pha="RESIDENT")
+    if STATE["residentResult"]:
+        # Con so tom tat cua LAN GHEP CO HUU truoc do khong con dung (buoc 3 phai
+        # chay lai cho pham vi nay) - bo di, tha de trong con hon in mot con so cu.
+        STATE["residentResult"].pop("phamVi", None)
     return jsonify({**result, "residentResult": STATE["residentResult"]})
+
+
+def _gio_co_huu_khong_doi_duoc(data):
+    """{section_id: slot} cua cac lop CO HUU ma Giai doan 2 SE KHONG dich duoc.
+
+    Dung dung ba nguon ma solve_resident_phase dat mien theo (xem `ghim_tay` va
+    `ghim_theo_file` o do), khong doan them: ghim tay cua giao vu > gio chot trong
+    file > (con lai la tu do, khong ke vao day). Lop vua bam "Bo ghim" thi GD2
+    duoc quyen xep lai nen cung khong ke.
+
+    Sai lech giua day va GD2 khong lam hong gi - rang buoc nay MEM - nhung se lam
+    GD1 ne mot o ma thuc ra khong ai giu, hoac khong ne o that su bi giu."""
+    ra = {}
+    for sid, s in data["sections"].items():
+        if s["teacher_type"] != "RESIDENT" or not sc.khoa_phai_xep(s) or sid in STATE["bo_ghim"]:
+            continue
+        ov = STATE["overrides"].get(sid)
+        if ov and ov.get("slot") is not None:
+            ra[sid] = ov["slot"]
+        elif not s.get("time_assumed") and s.get("original_slot") is not None:
+            ra[sid] = s["original_slot"]
+    return ra
+
+
+def _co_huu_ngoai_pham_vi(data, trong, gio_truoc):
+    """Cac buoi CO HUU ngoai pham vi dang co cho - de dong bang o Giai doan 1.
+
+    Dung khuon lesson ma solve_guest_phase/solve_resident_phase tra ve, vi
+    `dong_bang` doc dung cac truong do (id/slot/duration/roomType/teacherIds)."""
+    ra = []
+    for sid, s in data["sections"].items():
+        if sid in trong or s["teacher_type"] != "RESIDENT":
+            continue
+        slot = gio_truoc.get(sid)
+        if slot is None:
+            continue
+        ra.append({
+            "id": sid, "slot": slot, "duration": s["duration"],
+            "roomType": s["room_type"], "teacherId": s["teacher_id"],
+            "teacherIds": list(s.get("teacher_ids") or [s["teacher_id"]]),
+        })
+    return ra
 
 
 @bp.post("/api/solve-resident")
@@ -67,12 +190,26 @@ def api_solve_resident(data):
     # (xem pinning.lich_ban_dau) - van phai chay buoc 2 truoc.
     if STATE["guestResult"] is None or STATE["guestResult"].get("initial"):
         return loi("Cần chạy Giai đoạn 1 (thỉnh giảng) trước.")
+
+    pham_vi = _doc_pham_vi()
+    trong, gio_truoc = _bo_du_lieu_cua_pham_vi(data, pham_vi)
+
     with tam_bo_ghim(data):
-        result = sc.solve_resident_phase(data, STATE["guestResult"]["lessons"],
-                                         ghim_tay=ghim_tay_o_giai_doan_2(data),
-                                         bo_ghim=STATE["bo_ghim"])
+        ghim_tay = pv.ghim_tay_ngoai_pham_vi(
+            data, trong, gio_truoc, ghim_tay_o_giai_doan_2(data))
+        result = sc.solve_resident_phase(
+            data, STATE["guestResult"]["lessons"],
+            ghim_tay=ghim_tay,
+            bo_ghim=STATE["bo_ghim"],
+            uu_tien_giu=pv.khong_duoc_hy_sinh(data, trong, gio_truoc, "RESIDENT") if pham_vi else None,
+            cap_can_ne=nsv.cac_cap_can_ne(data),
+            gio_lop_pha_khac=nsv.gio_lop_khong_xep(data))
+    pv.bo_gio_bia_them(result, trong, gio_truoc)
+    gan_buoi_don_vi_khac(data, result, "RESIDENT")
+    result["phamVi"] = pv.tom_tat(data, pham_vi, trong, result, "RESIDENT", gio_truoc)
     attach_override_metadata(data, result, "RESIDENT")
     STATE["residentResult"] = result
+    STATE["pham_vi"] = pham_vi
     return jsonify(result)
 
 
@@ -88,10 +225,13 @@ def api_results():
     Gan metadata ghim truoc khi tra de the buoi hien dung 'nhan ghim' ngay sau khi
     tai lai, khong doi den luot sua tay ke tiep."""
     if STATE["data"] is None:
-        return jsonify({"guestResult": None, "residentResult": None})
+        return jsonify({"guestResult": None, "residentResult": None, "phamVi": None})
 
     attach_ca_hai(STATE["data"])
     return jsonify({
         "guestResult": STATE["guestResult"],
         "residentResult": STATE["residentResult"],
+        # Pham vi cua lan giai gan nhat - de tai lai trang van biet dang xep cho
+        # chuong trinh nao, khong bam "Ghep co huu" nham sang pham vi khac.
+        "phamVi": STATE.get("pham_vi"),
     })

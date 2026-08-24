@@ -527,6 +527,59 @@ def _hop_le(sessions):
     return [s for s in sessions if 0 <= s[0] <= 6 and s[1] >= 1 and s[2] >= s[1]]
 
 
+def _gop_gv_phu(rows, chi_so, row, col, teacher_cell):
+    """Dua nguoi o DONG GV PHU vao chinh cac dong cua lop ngay tren.
+
+    MOI buoi cua lop deu nhan nguoi nay (`chi_so` la tat ca cac dong ma lop do
+    sinh ra): mot nguoi day CA LOP chu khong rieng buoi dau tuan.
+
+    Lop phia tren CHUA phan cong giang vien ma dong duoi moi la nguoi that thi
+    nguoi do la GV CHINH, khong phai "dong giang cua mot cho trong" - file that
+    co dong ghi "Phong Dao tao dieu phoi" o lop roi ten nguoi that o dong duoi.
+
+    O ten ghi mot DON VI ("Chuyen gia", "JLE dieu phoi") thi khong them ai ca:
+    do khong phai mot con nguoi de rang buoc lich, y het _is_placeholder o duong
+    thong thuong. Dong do van bi gop (khong tao lop ma), chi la khong co ten nao
+    duoc them vao.
+    """
+    ten = [] if _is_placeholder(teacher_cell) else _split_names(teacher_cell)
+    if not ten:
+        return []
+    email_cell = _text(col(row, "teacherEmail"))
+    phone_cell = _text(col(row, "teacherPhone"))
+    org_cell = _text(col(row, "teacherOrg"))
+    # Cung luat voi duong thong thuong: chi tach email/SDT/don vi khi so luong
+    # khop so nguoi, khong thi de trong con hon gan nham cua nguoi nay cho nguoi kia.
+    emails = _split_aligned(email_cell, len(ten)) if len(ten) > 1 else []
+    phones = _split_aligned(phone_cell, len(ten)) if len(ten) > 1 else []
+    orgs = _split_aligned(org_cell, len(ten)) if len(ten) > 1 else []
+
+    def lay(ds, cell, k):
+        return _phan(ds, k) if ds else (cell if k == 0 else "")
+
+    for i in chi_so:
+        r = rows[i]
+        dau = 0
+        if r["chuaPhanCong"]:
+            r["teacherName"] = ten[0]
+            r["chuaPhanCong"] = False
+            r["teacherTitle"] = r["teacherTitle"] or _text(col(row, "teacherTitle"))
+            r["teacherEmail"] = lay(emails, email_cell, 0)
+            r["teacherPhone"] = lay(phones, phone_cell, 0)
+            r["teacherOrg"] = lay(orgs, org_cell, 0)
+            dau = 1
+        for k in range(dau, len(ten)):
+            # `base` dung chung MOT list cho moi buoi cua lop, nen dong thu hai
+            # tro di se thay ten da co - kiem tra nay giu cho khong them hai lan.
+            if ten[k] == r["teacherName"] or ten[k] in r["coTeacherNames"]:
+                continue
+            r["coTeacherNames"].append(ten[k])
+            r["coTeacherEmails"].append(lay(emails, email_cell, k))
+            r["coTeacherPhones"].append(lay(phones, phone_cell, k))
+            r["coTeacherOrgs"].append(lay(orgs, org_cell, k))
+    return ten
+
+
 def read_rows(source):
     """Doc file Excel -> (ket_qua, loi).
 
@@ -571,6 +624,9 @@ def read_rows(source):
     # phai nho lai gia tri dong truoc.
     carry = {"courseCode": None, "courseName": None, "credits": None,
              "classCode": None, "ltCredits": None, "thCredits": None}
+    # Chi so cac dong ket qua ma LOP gan nhat sinh ra - de dong GV phu ngay duoi
+    # biet gop nguoi vao dau (xem khoi "DONG GIANG VIEN PHU" ben duoi).
+    chi_so_lop_truoc = []
 
     for i, row in enumerate(raw_rows):
         excel_row = i + first_data_row
@@ -614,6 +670,42 @@ def read_rows(source):
         # nhung van la lop can nap vao form.
         if not (teacher_cell or ma_lop_rieng or ten_hp_rieng):
             continue
+
+        # --- DONG GIANG VIEN PHU: gop vao lop ngay tren, KHONG tao lop moi ---
+        #
+        # File that ghi giang vien dong giang bang HAI cach. Nhieu ten trong MOT o
+        # thi _split_names lo roi; cach thu hai la moi nguoi MOT DONG rieng, chi
+        # dien o Ho ten:
+        #
+        #   r36  VJU2009-1  Sinh hoc 1  Ta Kim Nhung        VJU2026  FTH.ESAS
+        #   r37             (trong)     Tran Thi Thanh Hoa  (trong)  (trong)
+        #
+        # Truoc day r37 thanh MOT LOP RIENG: `carry` cho no muon ma lop va ten hoc
+        # phan cua r36, con o Khoa/CTDT bo trong thi khong co gi cho muon nen ra
+        # "Chung" khong Khoa. Do tren file HK1 2026-2027: 31 dong nhu vay, sinh ra
+        # 43 lop ma. Moi lop ma an THEM MOT PHONG trong AddCumulative, va 12 lop ma
+        # khong co gio con duoc solver di xep that - tuc thoi khoa bieu co nhung
+        # buoi khong ton tai.
+        #
+        # Nhan dien: dong khong tu dinh danh duoc (khong ma lop, khong ten hoc phan
+        # cua RIENG no), co ten nguoi, va gio hoac BO TRONG hoac TRUNG KHIT lop ngay
+        # tren. Do tren file that: 19/31 dong ghi lai dung gio lop tren, 12/31 bo
+        # trong, KHONG dong nao ghi gio khac - dieu kien nay khong bo sot ma cung
+        # khong nuot mot lop that.
+        if not ma_lop_rieng and not ten_hp_rieng and teacher_cell and chi_so_lop_truoc:
+            gio_rieng = _hop_le(_structured_sessions(row, layout, col))
+            gio_lop_tren = [(rows[i]["day"], rows[i]["periodStart"], rows[i]["periodEnd"])
+                            for i in chi_so_lop_truoc]
+            if not gio_rieng or gio_rieng == gio_lop_tren:
+                ten_them = _gop_gv_phu(rows, chi_so_lop_truoc, row, col, teacher_cell)
+                warnings.append({
+                    "row": excel_row, "kind": "gv_dong_giang_dong_rieng",
+                    "detail": (f"{', '.join(ten_them)} → đồng giảng của "
+                               f"“{carry['classCode'] or carry['courseName'] or '?'}”"
+                               if ten_them else
+                               f"“{teacher_cell[:40]}” không phải một người — bỏ dòng"),
+                })
+                continue
 
         # "Chua phan cong" = chua biet ai day, KHONG phai la ly do bo dong.
         # Van tao lop, chi de trong o giang vien de giao vu gan sau.
@@ -738,6 +830,7 @@ def read_rows(source):
             "prevTeacherOrg": _text(col(row, "prevTeacherOrg")),
         }
 
+        chi_so_lop_truoc = list(range(len(rows), len(rows) + len(sessions)))
         for day, p_start, p_end in sessions:
             rows.append({
                 **base,

@@ -15,18 +15,33 @@
 //   - Buoi chua co gio  -> gom theo dieu phoi vien phu trach
 //   - Dong nghi trung lap trong file nguon -> loai moi, truoc day khong ai bao
 
-import { slotToDayPeriod } from "./dayPeriod";
+import { DAY_LABELS, slotToDayPeriod } from "./dayPeriod";
 import { taoCungBuoi } from "./hocChung";
 import { slotRangeLabel } from "./crossConflictAnalysis";
 import { analyzeSubmissions, SUB_STATE } from "./submissionQueue";
+import { cacVuTrung, lopChuaGhiKhoa } from "./nhomSinhVien";
+import { coPhamVi, sectionIdsTrongPhamVi } from "./phamVi";
 import { analyzeUnplaced, REASON_META, UNPLACED_REASON } from "./unplacedAnalysis";
 
 export const PROBLEM_TYPE = {
   CLASH: "CLASH", // hai buoi cua cung GV chac chan dung gio
+  SINH_VIEN: "SINH_VIEN", // hai buoi cua cung mot nhom (CTDT x Khoa) chong gio
   DUPLICATE: "DUPLICATE", // nghi la 2 dong trung lap cua cung 1 lop
   UNPLACED: "UNPLACED", // CP-SAT khong xep duoc, khong do cap dung gio nao
   MISSING_HOURS: "MISSING_HOURS", // chua co khung gio cu the
+  KHAC_CO_SO: "KHAC_CO_SO", // 1 GV bi xep ca hai co so trong cung mot ngay
 };
+
+// CAC LOAI VU DUOC HA CAP KHI MOI LOP LIEN QUAN DA CHOT LICH.
+//
+// Chi la nhung vu "hai buoi dung nhau": khi ca hai ben deu da chot thi khong con
+// viec gi de lam - muon go phai BO CHOT truoc, ma do la mot quyet dinh co y thuc
+// cua con nguoi chu khong phai viec hop thu phai nhac.
+//
+// KHONG gom DUPLICATE (nghi trung lap du lieu - chot lich khong lam mot dong thua
+// bot thua di), khong gom UNPLACED/MISSING_HOURS (viec CHUA XONG, khong phai cam
+// ket da xong).
+const LOAI_HA_CAP_KHI_CHOT = new Set(["CLASH", "SINH_VIEN", "KHAC_CO_SO"]);
 
 export const PROBLEM_META = {
   CLASH: {
@@ -35,11 +50,25 @@ export const PROBLEM_META = {
     severity: 0,
     fix: "Đổi giờ một trong hai buổi",
   },
+  SINH_VIEN: {
+    // Cung bac nang voi "trung giang vien": ca hai deu la lich KHONG DUNG DUOC,
+    // khong phai lich xau - khong ai o hai cho mot luc.
+    label: "Trùng lịch sinh viên",
+    cls: "clash",
+    severity: 0,
+    fix: "Đổi giờ một trong hai buổi — sinh viên khóa đó của chương trình đó phải học cả hai",
+  },
   DUPLICATE: {
     label: "Nghi trùng lặp dữ liệu",
     cls: "duplicate",
     severity: 1,
     fix: "Đối chiếu file nguồn — có thể là một lớp bị ghi hai dòng",
+  },
+  KHAC_CO_SO: {
+    label: "Hai cơ sở trong một ngày",
+    cls: "clash",
+    severity: 1,
+    fix: "Dồn về một cơ sở: đổi giờ một buổi sang ngày khác, hoặc đổi địa điểm",
   },
   UNPLACED: {
     label: "Không xếp được",
@@ -189,23 +218,35 @@ function looksDuplicated(a, b) {
  * MOT lop thuoc pham vi - bo di thi lop trong pham vi mat luon loi giai thich
  * vi sao no co van de.
  */
-export function filterProblemInbox(inbox, data, filter) {
+export function filterProblemInbox(inbox, data, filter, phamVi = null) {
   const scope = filter?.scope;
   const value = filter?.scopeValue;
-  if (!inbox || !scope || scope === "all" || value === "" || value == null) return inbox;
+  // Hai bo loc doc lap: "Xem" (scope/scopeValue) va "chi xem pham vi dang xep".
+  // Hop thu phai di theo CA HAI, giong het luoi - khong thi luoi hien 33 buoi cua
+  // FTH ma hop thu van ke ca van de cua chuong trinh khac.
+  const khoa = filter?.khoa;
+  const locTheoPhamVi = Boolean(filter?.chiXemPhamVi && coPhamVi(phamVi));
+  const locTheoScope = Boolean(scope && scope !== "all" && value !== "" && value != null);
+  const locTheoKhoa = Boolean(khoa);
+  if (!inbox || (!locTheoScope && !locTheoPhamVi && !locTheoKhoa)) return inbox;
 
   const byId = new Map((data?.classes ?? []).map((c) => [c.sectionId, c]));
+  const idsPhamVi = locTheoPhamVi ? sectionIdsTrongPhamVi(data, phamVi) : null;
   const trongPhamVi = (sid) => {
     const c = byId.get(sid);
     if (!c) return false;
+    if (idsPhamVi && !idsPhamVi.has(sid)) return false;
+    // Khoa la o loc doc lap, GIAO voi scope - xem adapters/scheduleView.js.
+    if (locTheoKhoa && !(c.cohortParts ?? []).includes(khoa)) return false;
+    if (!locTheoScope) return true;
     if (scope === "program") return (c.programParts ?? []).includes(value);
-    if (scope === "cohort") return (c.cohortParts ?? []).includes(value);
     if (scope === "teacher") return (c.teacherIds ?? [c.teacherId]).includes(Number(value));
     return true;
   };
   const hop = (ids) => (ids ?? []).some(trongPhamVi);
 
   const items = inbox.items.filter((it) => hop(it.sectionIds));
+  const daChotItems = (inbox.daChotItems ?? []).filter((it) => hop(it.sectionIds));
   const byType = {};
   for (const it of items) byType[it.type] = (byType[it.type] ?? 0) + 1;
   const unplaced = (inbox.unplacedReport?.items ?? []).filter((u) => trongPhamVi(u.id ?? u.sectionId));
@@ -213,6 +254,7 @@ export function filterProblemInbox(inbox, data, filter) {
   return {
     ...inbox,
     items,
+    daChotItems,
     byType,
     total: items.length,
     affectedSections: new Set(items.flatMap((i) => i.sectionIds)).size,
@@ -262,6 +304,12 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
 
   // Vi tri THAT cua moi buoi dang nam tren luoi (ca hai giai doan), da ap ban
   // keo-tha chua luu len tren.
+  //
+  // Tu day co CA buoi cua don vi khac dieu phoi (`boQua`) - chung nam tren luoi
+  // de khong ai xep de vao (xem webapp/domain/bo_qua.py). Nhung chung KHONG tham
+  // gia luat GIANG VIEN: o giang vien cua chung ghi mot DON VI ("Phong Dao tao
+  // dieu phoi") chu khong phai mot con nguoi, bat vao AddNoOverlap/quet trung la
+  // bao trung gio giua hai cai cho trong. Chung chi tham gia luat NHOM SINH VIEN.
   const daXep = [];
   for (const res of [guestResult, residentResult]) {
     for (const l of res?.lessons ?? []) {
@@ -269,6 +317,8 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
     }
   }
   const slotThat = new Map(daXep.map((l) => [l.id, l.slot]));
+  // Cac buoi CUA KHOA - dung cho moi luat xoay quanh giang vien.
+  const daXepCuaKhoa = daXep.filter((l) => !l.boQua);
 
   // KHUNG GIO HIEU LUC cua tung buoi:
   //   - dang nam tren luoi  -> DUNG 1 o: vi tri that (ke ca ban keo chua luu)
@@ -333,7 +383,7 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
   // huu. Gop vao cung ho id `CLASH:<cap>` nen neu nguon 1 da bao roi thi bo qua,
   // khong dem hai lan.
   const daCo = new Set(items.map((it) => it.id));
-  for (const { teacherId, a, b } of scanPlacedClashes(daXep, cungBuoi)) {
+  for (const { teacherId, a, b } of scanPlacedClashes(daXepCuaKhoa, cungBuoi)) {
     // Giu nguyen phan loai "nghi trung lap" khi hai buoi giong het nhau: neu chi
     // biet chung dung gio thi se bao thanh "trùng giảng viên" va mat hoan toan
     // goi y doi chieu file nguon - trong khi day moi la cach xu ly dung.
@@ -466,6 +516,53 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
       ...items.filter((it) => !idGop.has(it.id)), ...gopLai);
   }
 
+  // --- 1d. TRUNG LICH SINH VIEN: hai lop cua cung mot nhom (CTDT x Khoa) ---
+  //
+  // Nguon thu tu, doc lap han ba nguon tren: chung deu xoay quanh GIANG VIEN
+  // ("mot nguoi khong day hai cho"), con day la NGUOI HOC ("mot nguoi khong hoc
+  // hai cho"). Truoc day khong ai kiem, nen mot lich "khong trung" theo he thong
+  // van co the bat sinh vien FTH khoa 2023 co mat o hai giang duong cung tiet.
+  //
+  // Quet tren VI TRI THAT dang nam tren luoi (daXep, da ap ban keo-tha chua luu)
+  // chu khong tren khung gio da bao - cung ly le voi scanPlacedClashes.
+  //
+  // KHONG ghi vao explainedBy: mot buoi co the vua trung giang vien vua trung sinh
+  // vien, do la hai viec phai sua khac nhau, khong duoc nuot mat mot cai.
+  for (const vu of cacVuTrung(data, daXep)) {
+    const { day, period } = slotToDayPeriod(vu.slot, slotsPerDay);
+    const la = daXep.find((l) => l.id === vu.a);
+    const lb = daXep.find((l) => l.id === vu.b);
+    const when = slotRangeLabel(vu.slot, Math.max(la?.duration ?? 1, lb?.duration ?? 1), slotsPerDay);
+    const nhu = (l) => ({
+      ...(rowById.get(l.id) ?? {
+        sectionId: l.id, teacherId: l.teacherId, teacherName: l.teacherName,
+        courseName: l.courseName, programLabel: l.programLabel,
+        duration: l.duration, windowSlots: [l.slot],
+      }),
+      classCode: classCodeById.get(l.id),
+    });
+    const ten = [la?.courseName, lb?.courseName].filter(Boolean);
+    items.push({
+      id: `${PROBLEM_TYPE.SINH_VIEN}:${pairKey(vu.a, vu.b)}`,
+      type: PROBLEM_TYPE.SINH_VIEN,
+      teacherId: null,
+      teacherName: null,
+      sectionIds: [vu.a, vu.b],
+      sections: [la, lb].filter(Boolean).map(nhu),
+      day,
+      when,
+      whenShort: `T${day + 2 > 8 ? "CN" : day + 2}·${period + 1}`,
+      title: `${codeOf(vu.a)} ⟷ ${codeOf(vu.b)}`,
+      // Nhan nhom la thong tin dat gia nhat o dong gon: no tra loi ngay "ai bi
+      // anh huong", thay vi bat nguoi doc tu doi chieu CTDT cua hai lop.
+      brief: `${vu.nhan} — ${ten.join(" / ")}`,
+      detail: `Sinh viên ${vu.nhan} phải học cả ${ten.join(" và ")} — cùng ${when}.`,
+      nhomSinhVien: vu.nhan,
+      coordinators: [...new Set([rowById.get(vu.a)?.coordinator,
+                                 rowById.get(vu.b)?.coordinator].filter(Boolean))],
+    });
+  }
+
   // --- 2. Buoi CP-SAT khong xep duoc ---
   // Neu da co cap dung gio giai thich roi thi KHONG tao muc moi, chi gan them
   // "hau qua" vao muc do - day la cho khu trung lap chinh.
@@ -578,6 +675,49 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
     });
   }
 
+  // --- 4. Mot giang vien bi xep CA HAI CO SO trong cung mot ngay ---
+  // Hoa Lac va My Dinh cach rat xa, khong di chuyen kip trong ngay (xem
+  // QUY-TRINH-NGHIEP-VU-XEP-TKB.md muc 6). Solver da tranh o nhung cho no duoc
+  // quyen chon (webapp/scheduler_core.py: _rang_buoc_khu_vuc), nhung phan lon
+  // gio la CHOT SAN trong file - nhung ca do chi con cach bao ra de giao vu tu
+  // xu ly, khong ai go duoc bang thuat toan.
+  const theoGvNgay = new Map();
+  for (const l of daXepCuaKhoa) {
+    if (!l.khuVuc || l.day == null) continue;
+    for (const tid of l.teacherIds?.length ? l.teacherIds : [l.teacherId]) {
+      const k = `${tid}|${l.day}`;
+      if (!theoGvNgay.has(k)) theoGvNgay.set(k, { tid, day: l.day, theoKv: new Map() });
+      const o = theoGvNgay.get(k).theoKv;
+      if (!o.has(l.khuVuc)) o.set(l.khuVuc, []);
+      o.get(l.khuVuc).push(l);
+    }
+  }
+  for (const { tid, day, theoKv } of theoGvNgay.values()) {
+    if (theoKv.size < 2) continue;
+    const buoi = [...theoKv.values()].flat().sort((a, b) => a.slot - b.slot);
+    const noi = [...theoKv.keys()].map(
+      (kv) => theoKv.get(kv)[0].location || kv,
+    );
+    items.push({
+      id: `${PROBLEM_TYPE.KHAC_CO_SO}:${tid}:${day}`,
+      type: PROBLEM_TYPE.KHAC_CO_SO,
+      teacherId: tid,
+      teacherName: buoi[0].teacherName,
+      sectionIds: buoi.map((l) => l.id),
+      sections: buoi.map((l) => ({ ...l, classCode: classCodeById.get(l.id) })),
+      day,
+      when: DAY_LABELS[day],
+      whenShort: `T${day + 2}`,
+      title: buoi[0].teacherName,
+      brief: noi.join(" ↔ "),
+      detail:
+        `${buoi[0].teacherName} bị xếp ở ${noi.join(" và ")} trong cùng ${DAY_LABELS[day]}` +
+        ` — ${buoi.map((l) => `${codeOf(l.id)} (${l.location})`).join(", ")}.` +
+        " Hai cơ sở cách nhau rất xa, không di chuyển kịp trong ngày.",
+      coordinators: [],
+    });
+  }
+
   items.sort(
     (x, y) =>
       PROBLEM_META[x.type].severity - PROBLEM_META[y.type].severity ||
@@ -585,16 +725,47 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
       (x.sectionIds[0] ?? 0) - (y.sectionIds[0] ?? 0),
   );
 
+  // --- 5. VỤ MÀ MỌI LỚP LIÊN QUAN ĐỀU ĐÃ CHỐT LỊCH -> không tính là vấn đề ---
+  //
+  // "Chốt lịch" là một CAM KẾT với giảng viên (xem webapp/domain/chot.py): hệ
+  // thống từ chối mọi thao tác đổi giờ cho tới khi có người bấm Bỏ chốt. Nên một
+  // vụ mà CẢ HAI bên đều đã chốt thì không còn việc gì để làm — báo đỏ nó chỉ làm
+  // hộp thư đầy và che mất những vụ còn sửa được.
+  //
+  // ĐIỀU KIỆN LÀ **MỌI** LỚP, không phải một lớp: còn một bên chưa chốt thì vẫn
+  // đổi giờ bên đó được, tức vẫn là việc phải làm. Trên dữ liệu thật đây đúng là
+  // ranh giới đáng kể: 26 vụ trùng lịch sinh viên tách thành 21 vụ "cả hai đã
+  // chốt" và 5 vụ còn gỡ được — 5 vụ đó mới là thứ đáng hiện lên đỏ.
+  //
+  // KHÔNG XÓA mà chuyển sang danh sách riêng: người dùng vẫn phải tra cứu được
+  // "khóa này có đụng gì không" khi ngồi đàm phán lại với giảng viên.
+  const chotCuaLop = new Map((data?.classes ?? []).map((c) => [c.sectionId, !!c.courseChot]));
+  const moiLopDaChot = (it) =>
+    LOAI_HA_CAP_KHI_CHOT.has(it.type)
+    && (it.sectionIds ?? []).length > 0
+    && it.sectionIds.every((sid) => chotCuaLop.get(sid));
+
+  const daChotItems = items.filter(moiLopDaChot).map((it) => ({ ...it, daChot: true }));
+  const conPhaiLam = items.filter((it) => !moiLopDaChot(it));
+
   const byType = {};
-  for (const it of items) byType[it.type] = (byType[it.type] ?? 0) + 1;
+  for (const it of conPhaiLam) byType[it.type] = (byType[it.type] ?? 0) + 1;
 
   return {
-    items,
+    items: conPhaiLam,
+    // Vụ đã lặng: không tính vào `total`, không tô cảnh báo lên thẻ trên lưới
+    // (buildScheduleView chỉ đọc `items`), chỉ nằm trong một mục thu gọn cuối
+    // hộp thư để tra cứu.
+    daChotItems,
     byType,
-    total: items.length,
+    total: conPhaiLam.length,
     // So BUOI bi anh huong - khac so VU. Mot vu dung gio anh huong 2 buoi.
-    affectedSections: new Set(items.flatMap((i) => i.sectionIds)).size,
+    affectedSections: new Set(conPhaiLam.flatMap((i) => i.sectionIds)).size,
     missingHoursCount: sq.queue.length,
+    // Lop chua ghi cot Khoa -> khong quy duoc ve nhom sinh vien nao nen KHONG
+    // duoc kiem trung. Phai hien ra canh con so vu trung, khong thi "0 vu" bi doc
+    // thanh "ca khoa sach" (xem adapters/nhomSinhVien.js).
+    chuaGhiKhoaCount: lopChuaGhiKhoa(data).length,
     slotsPerDay,
     numDays: sq.numDays,
     // Da tinh san o tren (unplacedReport, dung ca cho phan "Khong xep duoc" cua

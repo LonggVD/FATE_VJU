@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import * as scheduler from "../services/schedulerService";
+import { chuanHoa as chuanHoaPhamVi } from "../adapters/phamVi";
 import { useEventLog } from "./EventLogContext";
 
 const AppDataContext = createContext(null);
@@ -11,6 +12,10 @@ export function AppDataProvider({ children }) {
   const { log } = useEventLog();
   const [data, setData] = useState(null); // shape cua _build_data_response()
   const [guestResult, setGuestResult] = useState(null);
+  // PHAM VI XEP dang chon: {programs, cohorts} hoac null (= toan khoa). Song o
+  // day chu khong o SchedulePage vi ca hai nut "Xep"/"Ghep" deu phai gui dung
+  // mot pham vi, va F5 phai lay lai duoc tu backend (xem /api/results).
+  const [phamVi, setPhamVi] = useState(null);
   const [residentResult, setResidentResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -96,6 +101,9 @@ export function AppDataProvider({ children }) {
           if (cancelled) return;
           if (r.guestResult) setGuestResult(r.guestResult);
           if (r.residentResult) setResidentResult(r.residentResult);
+          // Pham vi cua lan giai gan nhat - F5 xong van biet dang xep cho chuong
+          // trinh nao, khong bam "Ghep co huu" nham sang pham vi khac.
+          setPhamVi(chuanHoaPhamVi(r.phamVi));
         });
       })
       .catch((err) => {
@@ -108,8 +116,22 @@ export function AppDataProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const solveGuest = useCallback(() => runAction(
-    () => scheduler.solveGuest(),
+  // Con so trong Nhat ky phai la con so NGUOI DUNG vua yeu cau: xep rieng FTH ma
+  // bao "166/166" (so toan khoa, vi model van la ca khoa) thi khong ai biet phan
+  // cua minh ra sao. Backend gui kem res.phamVi cho dung viec nay.
+  const ketQuaGiai = (nhan, res) => {
+    const pv = res.phamVi;
+    if (!pv) return `${nhan}: ${res.status} — ${res.placedCount}/${res.total} xếp được (${res.elapsedSeconds}s).`;
+    return (
+      `${nhan} cho ${pv.moTa}: ${pv.daXep}/${pv.tong} lớp đã có giờ` +
+      (pv.vuaXep ? ` (vừa xếp mới ${pv.vuaXep})` : "") +
+      (pv.khongXepDuoc ? ` · ${pv.khongXepDuoc} không xếp được` : "") +
+      ` (${res.elapsedSeconds}s).`
+    );
+  };
+
+  const solveGuest = useCallback((pv = null) => runAction(
+    () => scheduler.solveGuest(pv),
     {
       // Backend tra kem residentResult da dung lai tu gio da chot cua lop co huu
       // (xem api/solve.py) - KHONG hardcode null nua: lam vay la xoa 108 buoi co
@@ -120,17 +142,22 @@ export function AppDataProvider({ children }) {
         const { residentResult: rr, ...g } = res;
         setGuestResult(g);
         setResidentResult(rr ?? null);
+        setPhamVi(chuanHoaPhamVi(pv));
       },
-      messageFn: (res) => `Giai đoạn 1: ${res.status} — ${res.placedCount}/${res.total} xếp được (${res.elapsedSeconds}s).`,
+      messageFn: (res) => ketQuaGiai("Giai đoạn 1", res),
       errorPrefix: "Giải Giai đoạn 1 thất bại",
     },
   ), [runAction, residentResult]);
 
-  const solveResident = useCallback(() => runAction(
-    () => scheduler.solveResident(),
+  const solveResident = useCallback((pv = null) => runAction(
+    () => scheduler.solveResident(pv),
     {
-      onSuccess: (res) => { setResidentResult(res); setGd2HetHieuLuc(false); },
-      messageFn: (res) => `Giai đoạn 2: ${res.status} — ${res.placedCount}/${res.total} xếp được (${res.elapsedSeconds}s).`,
+      onSuccess: (res) => {
+        setResidentResult(res);
+        setGd2HetHieuLuc(false);
+        setPhamVi(chuanHoaPhamVi(pv));
+      },
+      messageFn: (res) => ketQuaGiai("Giai đoạn 2", res),
       errorPrefix: "Giải Giai đoạn 2 thất bại",
     },
   ), [runAction]);
@@ -350,6 +377,22 @@ export function AppDataProvider({ children }) {
   ), [runAction, apDungPhanHoi]);
 
   // HOC CHUNG: danh dau / bo danh dau nhieu lop la MOT buoi day.
+  // Lop do don vi khac dieu phoi: danh dau bo qua / hien lai. Backend tra ve
+  // nguyen bo du lieu + luoi da dong bo (tra_du_lieu) nen chi viec ap lai.
+  const doBoQua = useCallback((sectionIds = null, boQua = true) => runAction(
+    () => scheduler.datBoQua(sectionIds, boQua),
+    {
+      onSuccess: apDungPhanHoi,
+      messageFn: (res) => {
+        const n = res.boQuaChanged?.length ?? 0;
+        return boQua
+          ? `Đã bỏ qua ${n} lớp do đơn vị khác điều phối — không còn trong danh sách và không đưa vào thuật toán.`
+          : `Đã hiện lại ${n} lớp.`;
+      },
+      errorPrefix: boQua ? "Bỏ qua thất bại" : "Hiện lại thất bại",
+    },
+  ), [runAction, apDungPhanHoi]);
+
   const doHocChung = useCallback((sectionIds, payload) => runAction(
     () => scheduler.markHocChung(sectionIds, payload),
     {
@@ -397,6 +440,7 @@ export function AppDataProvider({ children }) {
 
   const value = {
     data, guestResult, residentResult, loading, error, gd2HetHieuLuc,
+    phamVi, setPhamVi,
     refreshData,
     solveGuest, solveResident, doMoveLesson, doClearOverride, doSaveSchedule,
     initManual, doImportPreview, doImportCommit,
@@ -404,7 +448,7 @@ export function AppDataProvider({ children }) {
     addManualTeacher, updateManualTeacher,
     addManualCourse, updateManualCourse,
     addManualSection, updateManualSection, deleteManualSection, doClearManualTimes,
-    doHocChung, doBoHocChung, doHoanTac,
+    doHocChung, doBoHocChung, doHoanTac, doBoQua,
   };
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;

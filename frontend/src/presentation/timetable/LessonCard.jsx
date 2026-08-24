@@ -94,6 +94,12 @@ const LessonCard = memo(function LessonCard({
     // nhu mot lop don le - giao vu dem the tren luoi roi doi chieu bang se thay
     // thieu lop ma khong hieu vi sao.
     lesson.hocChung ? "hoc-chung" : "",
+    // BUOI THAM CHIEU: lop do don vi khac dieu phoi (Phòng Đào tạo, JLE...) đã có
+    // giờ. Khoa không xếp nó nhưng sinh viên khóa đó ĐANG học lúc đó, nên nó phải
+    // nằm trên lưới để không ai xếp môn khác đè vào (xem webapp/domain/bo_qua.py).
+    // Vẽ khác đi vì nó KHÔNG kéo-thả được — nhìn giống thẻ thường mà kéo không
+    // nhúc nhích thì người dùng tưởng hỏng.
+    lesson.boQua ? "don-vi-khac" : "",
     isHighlighted ? "highlighted" : "",
     lesson.pendingSave ? "pending-save" : "",
   ]
@@ -127,7 +133,8 @@ const LessonCard = memo(function LessonCard({
         // Tooltip he thong: doc duoc ngay ca truoc khi popover kip hien, va la
         // duong doc du phong khi khong dung duoc chuot.
         title={
-          (lesson.hocChung
+          (lesson.boQua ? "[Đơn vị khác điều phối — khoa không xếp] " : "")
+          + (lesson.hocChung
             ? `HỌC CHUNG ${lesson.hocChung.count} môn: `
               + lesson.hocChung.members
                   .map((m) => `${m.classCode || `#${m.id}`} ${m.courseName}`)
@@ -198,6 +205,7 @@ const LessonCard = memo(function LessonCard({
                 trung voi pill THINH GIANG/CO HUU ngay ben canh (moi buoi
                 thinh giang la GD1, moi buoi co huu la GD2 - khong co truong
                 hop khac) nen la thong tin lap lai, da bo. */}
+            {lesson.boQua && <span className="lesson-dvk-badge">ĐƠN VỊ KHÁC</span>}
             {lesson.isCoTeaching && <span className="lesson-shared-badge">ĐỒNG GIẢNG</span>}
             {lesson.hocChung && (
               <span className="lesson-hc-badge">HỌC CHUNG {lesson.hocChung.count} MÔN</span>
@@ -208,6 +216,15 @@ const LessonCard = memo(function LessonCard({
               ? lesson.hocChung.members.map((m) => m.courseName).join(" + ")
               : lesson.courseName}
           </div>
+
+          {/* Vi sao the nay khong keo-tha duoc, noi ngay tren the thay vi de nguoi
+              dung thu keo roi tu doan. */}
+          {lesson.boQua && (
+            <div className="tt-dvk">
+              Đơn vị khác điều phối — khoa không xếp và không đổi giờ lớp này. Giờ đã chốt
+              nên nó vẫn nằm đây để không ai xếp môn khác của khóa này đè vào.
+            </div>
+          )}
 
           {/* HOC CHUNG: mot buoi day, nhieu ma mon. Ke ro tung mon kem si so de
               giao vu biet phong phai chua bao nhieu nguoi - day la ly do chinh de
@@ -316,6 +333,24 @@ const LessonCard = memo(function LessonCard({
               <span className="tt-val">{lesson.roomType}</span>
             </div>
           </div>
+          {/* ĐỊA ĐIỂM (cơ sở) — hai cơ sở Hòa Lạc / Mỹ Đình cách nhau rất xa,
+              một giảng viên không đi kịp trong ngày. Phải hiện ở đây để giáo vụ
+              đối chiếu ngay được; `khacCoSo` là cảnh báo đã tính sẵn cho đúng
+              ngày đó (xem adapters/problemInbox.js: scanKhacCoSo). */}
+          {lesson.location && (
+            <div className="tt-room-row">
+              <span className="tt-label">Địa điểm</span>
+              <span className="tt-val">
+                {lesson.location}
+                {lesson.khacCoSo && (
+                  <strong className="text-amber-700">
+                    {" "}
+                    — ⚠ giảng viên còn dạy ở {lesson.khacCoSo} cùng ngày
+                  </strong>
+                )}
+              </span>
+            </div>
+          )}
           <div className="tt-room-row">
             <span className="tt-label">Thời lượng</span>
             <span className="tt-val">{lesson.duration || 1} tiết{lesson.usedWindowLabel ? ` · ${lesson.usedWindowLabel}` : ""}</span>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Download, Eraser, Eye, GraduationCap, Lock, Plus, RotateCcw, TriangleAlert, Upload } from "lucide-react";
+import { Download, Eraser, Eye, EyeOff, GraduationCap, Lock, Plus, RotateCcw, TriangleAlert, Upload } from "lucide-react";
 import { useAppData } from "../../context/AppDataContext";
 import SectionEditDrawer from "../manual/SectionEditDrawer";
 import TeacherEditDrawer from "../manual/TeacherEditDrawer";
@@ -40,7 +40,7 @@ const CHOT_OPTIONS = [
 // phan khung (thanh loc, trang thai, nut) chuyen sang design system.
 export default function ManualEntryPage({ role }) {
   const { data, loading, initManual, doClearManualTimes, doBoChotCourse,
-          doBoHocChung } = useAppData();
+          doBoHocChung, doBoQua } = useAppData();
   const canEdit = role !== "viewer";
 
   // Da BO lenh refreshData() luc mount o day: AppDataProvider nay nap du lieu
@@ -50,6 +50,9 @@ export default function ManualEntryPage({ role }) {
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("");
   const [cohortFilter, setCohortFilter] = useState("");
+  // Lop do DON VI KHAC dieu phoi va da bam bo qua: an khoi bang - do dung la cai
+  // giao vu muon. Van mo xem lai duoc de bo danh dau khi nham.
+  const [hienBoQua, setHienBoQua] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [chotFilter, setChotFilter] = useState("");
   // Nhom hoc phan dang mo hop thoai chot (null = dong).
@@ -84,6 +87,7 @@ export default function ManualEntryPage({ role }) {
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return classes.filter((c) => {
+      if (c.boQua && !hienBoQua) return false;
       if (programFilter && !(c.programParts ?? []).includes(programFilter)) return false;
       if (cohortFilter && !(c.cohortParts ?? []).includes(cohortFilter)) return false;
       if (statusFilter && c.status !== statusFilter) return false;
@@ -93,7 +97,14 @@ export default function ManualEntryPage({ role }) {
       return [c.courseName, c.classCode, c.teacherName, String(c.sectionId)]
         .some((v) => (v || "").toLowerCase().includes(q));
     });
-  }, [classes, search, programFilter, cohortFilter, statusFilter, chotFilter]);
+  }, [classes, search, programFilter, cohortFilter, statusFilter, chotFilter, hienBoQua]);
+
+  // Hai con so cho khoi "don vi khac dieu phoi" ngay tren bang.
+  const soBoQua = useMemo(() => classes.filter((c) => c.boQua).length, [classes]);
+  const soDeXuatBoQua = useMemo(
+    () => classes.filter((c) => c.donViDieuPhoi && !c.boQua).length,
+    [classes],
+  );
   const shown = visible.slice(0, limit);
 
   // Tooltip nhom hoc chung phai goi lop bang MA LOP, khong phai id noi bo (#317)
@@ -347,6 +358,60 @@ export default function ManualEntryPage({ role }) {
         </div>
         </div>
 
+        {/* LOP DO DON VI KHAC DIEU PHOI - o giang vien khong ghi ten nguoi ma ghi
+            "Phong Dao tao dieu phoi"/"JLE dieu phoi". Do la mon chung (Triet hoc,
+            GDTC, tieng Nhat...) don vi khac lo, khoa khong xep. Tren du lieu that
+            la 66 dong khong lien quan, va 55 trong so do dang CHAN nut Giai.
+            Xem webapp/domain/bo_qua.py. */}
+        {canEdit && soDeXuatBoQua > 0 && (
+          <Notice tone="amber" icon={EyeOff}>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                <strong>{soDeXuatBoQua} lớp</strong> do đơn vị khác điều phối (ô giảng
+                viên ghi "Phòng Đào tạo điều phối" / "JLE điều phối") — khoa không xếp
+                những lớp này.
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading}
+                onClick={() => doBoQua(null, true)}
+                title="Ẩn khỏi danh sách và loại khỏi thuật toán. Dữ liệu vẫn còn, hiện lại được."
+              >
+                <EyeOff className="size-4" />
+                Bỏ qua {soDeXuatBoQua} lớp
+              </Button>
+            </span>
+          </Notice>
+        )}
+
+        {soBoQua > 0 && (
+          <Notice tone="slate" icon={EyeOff}>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Đang bỏ qua <strong>{soBoQua} lớp</strong> do đơn vị khác điều phối —
+                không hiện trong danh sách, không đưa vào thuật toán. Dữ liệu vẫn còn
+                và vẫn xuất ra Excel được.
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => setHienBoQua(!hienBoQua)}>
+                {hienBoQua ? "Ẩn lại" : "Xem"}
+              </Button>
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => doBoQua(null, false)}
+                  title="Đưa toàn bộ các lớp này trở lại danh sách và thuật toán"
+                >
+                  <Eye className="size-4" />
+                  Hiện lại tất cả
+                </Button>
+              )}
+            </span>
+          </Notice>
+        )}
+
         <SectionTable
           rows={shown}
           canEdit={canEdit}
@@ -396,7 +461,15 @@ export default function ManualEntryPage({ role }) {
       )}
 
       <ImportExcelDialog open={importOpen} onOpenChange={setImportOpen} />
-      <ExportExcelDialog open={exportOpen} onOpenChange={setExportOpen} />
+      {/* Xuat theo BO LOC dang dung: gui thang danh sach dang hien (`visible`,
+          KHONG phai `shown` - `shown` con bi cat theo phan trang, xuat theo no
+          la mat lop chi vi dang xem trang 1). */}
+      <ExportExcelDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        sectionIdsDangHien={visible.map((c) => c.sectionId)}
+        tongSoLop={classes.length}
+      />
       {chotGroup && (
         <ChotCourseDialog
           open

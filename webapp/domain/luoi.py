@@ -13,6 +13,7 @@ o day lo cai NGUOI DUNG NHIN THAY. Hai viec khac nhau du deu doc STATE['override
 import datetime
 
 import scheduler_core as sc
+from domain import bo_qua as bq
 from domain.hoc_chung import nhom_cua, thanh_vien
 from domain.pinning import ghim_gio_da_chot
 from state import STATE
@@ -42,7 +43,15 @@ def buoi_tren_luoi(data, s, slot):
         "coordinator": ", ".join(sc.section_coordinators(data, s)),
         "classCode": s.get("class_code"),
         "roomType": s["room_type"], "day": day, "period": period,
+        # DIA DIEM (co so) - xem scheduler_core.khu_vuc. Phai co o CA HAI duong
+        # sinh buoi (solver va lich ban dau tu file), khong thi the buoi hien dia
+        # diem hay khong tuy vao da bam Giai chua.
+        "location": s.get("location"), "khuVuc": sc.khu_vuc(s),
         "slot": slot, "duration": s["duration"],
+        # BUOI THAM CHIEU: lop do don vi khac dieu phoi, khoa khong xep lai duoc
+        # nhung van phai nhin thay (xem domain/bo_qua.py). Frontend doc co nay de
+        # ve khac di va khong cho keo-tha.
+        "boQua": bool(s.get("bo_qua")),
         "teacherType": s["teacher_type"], "status": "DRAFT",
         "usedWindowLabel": sc.slot_label(slot, slots_per_day),
         # HOC CHUNG: cac buoi cung nhom nam DE LEN NHAU tren luoi (dung y - mot
@@ -66,6 +75,11 @@ def lich_ban_dau(data):
     """
     theo_pha = {"GUEST": [], "RESIDENT": []}
     for sid, s in data["sections"].items():
+        # Lop do don vi khac dieu phoi: khoa khong xep, nhung neu DA CO GIO thi
+        # van len luoi - sinh vien khoa do dang ngoi hoc luc do that (xem
+        # domain/bo_qua.py: van_len_luoi). Chi lop chua co gio moi bi giau di.
+        if not sc.khoa_phai_xep(s) and not bq.van_len_luoi(s):
+            continue
         if s.get("time_assumed") or s.get("original_slot") is None:
             continue
         theo_pha.setdefault(s["teacher_type"], []).append(
@@ -79,10 +93,37 @@ def _goi_ket_qua(data, loai, lessons):
     """Khuon ket qua "chua giai" - chi la cac gio DA CO SAN dat len luoi."""
     return {
         "status": "TU_FILE", "elapsedSeconds": 0.0,
-        "total": sum(1 for s in data["sections"].values() if s["teacher_type"] == loai),
-        "placedCount": len(lessons), "lessons": sorted(lessons, key=lambda l: l["id"]),
+        "total": sum(1 for s in data["sections"].values()
+                     if s["teacher_type"] == loai and sc.khoa_phai_xep(s)),
+        # Dem lop CUA KHOA, khong dem buoi tham chieu cua don vi khac: hai con so
+        # nay tra loi "phan viec cua minh den dau roi", them lop khong phai viec
+        # cua minh vao la doc sai tien do.
+        "placedCount": sum(1 for l in lessons if not l.get("boQua")),
+        "lessons": sorted(lessons, key=lambda l: l["id"]),
         "unplaced": [], "initial": True,
     }
+
+
+def gan_buoi_don_vi_khac(data, result, loai):
+    """Gan cac buoi DO DON VI KHAC DIEU PHOI (da co gio) vao ket qua giai, de
+    chung hien tren luoi y nhu truoc luc bam Giai.
+
+    VI SAO PHAI GAN LAI: solver khong biet gi ve chung (khoa_phai_xep loai tu dau,
+    dung y - khoa khong duoc xep lai lop cua don vi khac), nen ket qua no tra ve
+    khong co chung. Khong gan lai thi bam Giai xong 65 buoi bien mat khoi luoi, va
+    giao vu nhin thay mot tuan trong tram hon thuc te roi xep mon vao dung o do.
+
+    Khong dung vao placedCount/total: hai con so do noi ve PHAN VIEC CUA KHOA."""
+    if not result:
+        return result
+    da_co = {l["id"] for l in (result.get("lessons") or [])}
+    them = [buoi_tren_luoi(data, s, s["original_slot"])
+            for sid, s in data["sections"].items()
+            if s["teacher_type"] == loai and bq.van_len_luoi(s) and sid not in da_co]
+    if them:
+        result["lessons"] = sorted((result.get("lessons") or []) + them,
+                                   key=lambda l: l["id"])
+    return result
 
 
 def dong_bo_ket_qua(data, bo_vi_tri_cu=(), chi_pha=None):
@@ -117,6 +158,8 @@ def dong_bo_ket_qua(data, bo_vi_tri_cu=(), chi_pha=None):
 
     theo_pha = {"GUEST": [], "RESIDENT": []}
     for sid, s in data["sections"].items():
+        if not sc.khoa_phai_xep(s) and not bq.van_len_luoi(s):
+            continue
         slot = _slot_len_luoi(data, sid, slot_solver)
         if slot is None:
             continue
@@ -135,8 +178,9 @@ def dong_bo_ket_qua(data, bo_vi_tri_cu=(), chi_pha=None):
                 attach_override_metadata(data, STATE[khoa], loai)
             continue
         cu["lessons"] = lessons
-        cu["placedCount"] = len(lessons)
-        cu["total"] = sum(1 for s in data["sections"].values() if s["teacher_type"] == loai)
+        cu["placedCount"] = sum(1 for l in lessons if not l.get("boQua"))
+        cu["total"] = sum(1 for s in data["sections"].values()
+                          if s["teacher_type"] == loai and sc.khoa_phai_xep(s))
         # Buoi da co cho tren luoi thi khong con "khong xep duoc"; buoi da bi xoa
         # thi khong con gi de noi. Cac muc con lai giu NGUYEN VAN ban solver tra
         # ve (kem `blockers` giai thich vi sao) - khong tu dung muc unplaced moi:
@@ -146,6 +190,20 @@ def dong_bo_ket_qua(data, bo_vi_tri_cu=(), chi_pha=None):
         cu["unplaced"] = [u for u in (cu.get("unplaced") or [])
                           if u["id"] in data["sections"] and u["id"] not in tren_luoi]
         attach_override_metadata(data, cu, loai)
+
+
+def slot_dang_hien(data, sid):
+    """Buoi nay DANG hien o o gio nao tren luoi? None = chua o dau ca.
+
+    Ban tien loi cua _slot_len_luoi cho ben goi chi hoi ve MOT lop (khong dung
+    lai ca luoi): tu gom bang vi tri solver roi tra loi. Xem domain/pham_vi.py -
+    "dong bang lop ngoai pham vi" chinh la ghim lop do vao dung gio no dang hien,
+    nen phai hoi dung mot cau hoi ma luoi dang tra loi, khong tu tinh lai."""
+    slot_solver = {}
+    for res in (STATE["guestResult"], STATE["residentResult"]):
+        for l in (res or {}).get("lessons") or []:
+            slot_solver[l["id"]] = l["slot"]
+    return _slot_len_luoi(data, sid, slot_solver)
 
 
 def _slot_len_luoi(data, sid, slot_solver):
