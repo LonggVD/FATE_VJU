@@ -22,7 +22,11 @@ const ORDER = [
   PROBLEM_TYPE.CLASH,
   PROBLEM_TYPE.SINH_VIEN,
   PROBLEM_TYPE.DUPLICATE,
+  PROBLEM_TYPE.KHAC_CO_SO,
   PROBLEM_TYPE.MISSING_HOURS,
+  // Cuoi danh sach: lich van dung duoc, chi ton cong di lai - xu sau khi het cac
+  // vu lam lich sai.
+  PROBLEM_TYPE.DI_LAI,
 ];
 
 // Anh xa 4 loai van de sang bo tone cua design system, thay cho cac class cu
@@ -35,6 +39,8 @@ const TONE_BY_TYPE = {
   [PROBLEM_TYPE.DUPLICATE]: "amber",
   [PROBLEM_TYPE.UNPLACED]: "violet",
   [PROBLEM_TYPE.MISSING_HOURS]: "slate",
+  [PROBLEM_TYPE.KHAC_CO_SO]: "amber",
+  [PROBLEM_TYPE.DI_LAI]: "amber",
 };
 
 const TAB = { VAN_DE: "van-de", UNPLACED: "unplaced" };
@@ -336,6 +342,17 @@ export default function ProblemInbox({ inbox, activeId, onPick, onClear, onPlace
                                   </div>
                                 );
                               })}
+                            </div>
+                          )}
+
+                          {/* Loai KHONG co so do "tranh mot cho" o tren: cau mo
+                              ta la cho DUY NHAT noi du ngay nao, lop nao phai bo
+                              ghim - de no chi song trong tooltip thi khong ai doc
+                              duoc tren may khong co chuot. */}
+                          {(it.type === PROBLEM_TYPE.DI_LAI
+                            || it.type === PROBLEM_TYPE.KHAC_CO_SO) && it.detail && (
+                            <div className="bg-background rounded-md border p-2 text-[11px] leading-relaxed">
+                              {it.detail}
                             </div>
                           )}
 

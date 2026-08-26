@@ -1919,6 +1919,18 @@ textarea:focus-visible {
   color: #b91c1c;
 }
 
+/* SO TIET do he thong tam suy ra (file bo trong ca gio hoc lan o "Số tiết").
+   Mo di + dau "?" de phan biet voi con so THAT doc tu file - cung mot cot ma
+   hai nguon khac han nhau, khong noi ra thi giao vu tuong ca cot deu la du lieu
+   that. Khong to do: day khong phai loi, chi la chua duoc xac nhan. */
+.xls-table td.xls-doan {
+  color: #a16207;
+}
+
+.xls-table td.xls-doan .xls-doan-dau {
+  font-weight: 600;
+}
+
 .sed-table tbody tr.sed-row {
   cursor: pointer;
 }

@@ -55,6 +55,14 @@ NHAN_LUU_Y = {
                               "chuyển \"để hệ thống tự xếp\" (lớp vẫn được nạp đủ)",
     "noi_so_tiet": "File có giờ vượt số tiết/ngày mặc định — đã nới số tiết/ngày cho cả thời "
                    "khoá biểu để giữ đúng giờ trong file",
+    "so_tiet_khong_doc_duoc": "Ô “Số tiết” có ghi nhưng không đọc ra một con số (vd “2 hoặc 3”) "
+                              "— đã bỏ qua ô đó và suy ra như dòng bỏ trống. Sửa thành một số "
+                              "nguyên rồi nạp lại nếu muốn dùng đúng giá trị",
+    "so_tiet_doan": "Dòng không ghi giờ, và ô “Số tiết” cũng bỏ trống, nên không biết mỗi buổi dạy "
+                    "mấy tiết — hệ thống "
+                    "tạm suy ra từ các lớp khác cùng học phần, hoặc từ số giờ dạy cả kỳ. "
+                    "Đây là PHỎNG ĐOÁN: mở lớp ở \"Dữ liệu học phần\" kiểm lại ô \"Số tiết / "
+                    "buổi\" rồi lưu để xác nhận",
 }
 
 

@@ -45,14 +45,18 @@ const boDau = (t) =>
  * Lớp này học TRỰC TUYẾN — không phải một buổi học cố định ở một chỗ, nên nó
  * không giữ chân sinh viên và không chiếm giờ của môn nào.
  *
- * File thật gõ tay nên một ý viết nhiều kiểu: "Trực tuyến", "Online", "LMS".
+ * "LMS" KHÔNG được miễn, dù trước đây có: giáo vụ đã xác nhận môn ghi LMS vẫn là
+ * buổi học thật, sinh viên phải có mặt đúng giờ đó. Xem bản song sinh ở
+ * webapp/domain/nhom_sinh_vien.py: hoc_truc_tuyen() — hai nơi lệch nhau là hộp
+ * thư báo một đằng còn solver né một đằng.
+ *
  * "Online
 Trực tiếp" thì KHÔNG tính — lớp đó có buổi học thật tại lớp.
  */
 export function hocTrucTuyen(c) {
   const t = boDau(c?.teachingMode);
   if (!t || t.includes("truc tiep")) return false;
-  return t.includes("truc tuyen") || t.includes("online") || t.includes("lms");
+  return t.includes("truc tuyen") || t.includes("online");
 }
 
 // Các nhóm sinh viên của một lớp -> [["fth","vju2023"], ...].

@@ -101,6 +101,84 @@ def khu_vuc(s):
     return t
 
 
+# THU TU GOM CHUYEN DI: co so cang XA thi cang phai gom lai it ngay. Hoa Lac cach
+# trung tam ~30km - len day mot buoi la mat gan ca ngay di lai, nen ba buoi 2 tiet
+# rai ra Thu 3/Thu 4/Thu 6 (thay Dang Minh Hieu, HK1 2026-2027-2) la ba chuyen di
+# cho sau tiet, trong khi gom mot ngay van du cho. My Dinh trong noi thanh nen
+# xep sau. Ten viet o dang da qua bo_dau().
+#
+# Khu vuc khong co ten trong day (o trong, co so moi) duoc gom chung vao mot muc
+# CUOI cung: khong biet cai nao xa hon thi doi xu nhu nhau, con hon doan bua.
+THU_TU_KHU_VUC = ("hoa lac", "my dinh")
+
+
+# KHOI CA HOC theo CO SO: mot buoi day phai nam GON trong mot khoi, khong duoc
+# vat ngang. Ghi theo TIET (dem tu 1), khoa la ten khu vuc da qua bo_dau().
+#
+# HOA LAC: sang tiet 2-5; tu tiet 6 den 13 la mot dai lien (chieu + toi). Tiet 1
+# khong dung. Vat ngang tiet 5->6 la bat giang vien cho khong qua gio nghi trua
+# (11h50-13h) ma ca hai dau buoi deu khong day du.
+#
+# Day khong phai luat tu suy dien: du lieu that tuan thu TUYET DOI. Trong 133 lop
+# Hoa Lac da chot gio trong file, KHONG lop nao vat ngang tiet 5->6 va KHONG lop
+# nao bat dau tiet 1. Chinh SOLVER moi la cho vi pham - 10/10 lan chay deu sinh ra
+# it nhat mot buoi sai luat, vi valid_starts() truoc day chi kiem "dung tran sang
+# ngay hom sau".
+#
+# MY DINH: cung cam vat ngang nghi trua, nhung khoi sang bat dau tu TIET 1 chu
+# khong phai tiet 2 - khac Hoa Lac o dung cho do. Du lieu that noi ro: trong 76
+# lop My Dinh da chot gio co 3 lop bat dau tiet 1, con Hoa Lac thi 0/133. Lay
+# (2,5) cho ca hai se bien 3 lop do thanh sai luat oan.
+#
+# Ca hai co so deu KHONG co ranh gioi sau tiet 9: giao vu da chot la tu tiet 6 den
+# 13 mot dai lien. Nen "ca toi" chi la mot cach goi, khong phai mot rang buoc -
+# du lieu that cung co 8 lop vat ngang 9->10 (tieng Anh LMS, thuc hanh).
+#
+# Lop CHUA GHI DIA DIEM (khu_vuc tra None) khong bi rang buoc: khong biet no o co
+# so nao thi khong ap luat cua co so nao ca.
+#
+# Quy dinh CHI ap khi HE THONG chon gio, y het MAX_DAY_INDEX o tren: gio da chot
+# trong file hay giao vu ghim tay la quyet dinh cua con nguoi - xem
+# loc_theo_khoi_buoi() ve cach ha canh an toan.
+KHOI_CA_HOC = {
+    "hoa lac": ((2, 5), (6, 13)),
+    "my dinh": ((1, 5), (6, 13)),
+}
+
+
+def khoi_ca_hoc(s):
+    """Cac khoi ca hoc ma mot buoi cua lop nay phai nam gon trong.
+
+    None = khong rang buoc: co so khong co trong KHOI_CA_HOC, hoac lop chua ghi
+    dia diem / hoc online (khu_vuc tra None)."""
+    return KHOI_CA_HOC.get(khu_vuc(s))
+
+
+def _gon_trong_khoi(slot, duration, slots_per_day, khoi):
+    tiet_dau = slot % slots_per_day + 1
+    tiet_cuoi = tiet_dau + duration - 1
+    return any(a <= tiet_dau and tiet_cuoi <= b for a, b in khoi)
+
+
+def loc_theo_khoi_buoi(slots, duration, slots_per_day, khoi):
+    """Bo cac khoi diem lam buoi hoc vat ngang ranh gioi ca hoc.
+
+    khoi=None -> tra nguyen ban (co so khong rang buoc).
+
+    LOC HET thi cung TRA NGUYEN BAN, khong tra rong: cung ly le voi "an toan: neu
+    cam het thi bo qua cam" o solve_resident_phase. Hai truong hop roi vao day va
+    ca hai deu phai ha canh mem:
+      - buoi dai hon moi khoi (>=9 tiet o Hoa Lac) - khong khoi nao chua noi;
+      - lop chi con DUNG MOT khung, ma khung do la gio con nguoi da chot (mien da
+        bi thu hep ve 1 slot boi ghim - xem domain/pinning.py).
+    Ca hai deu phai giu duoc lop tren luoi de giao vu nhin thay va tu xu ly, chu
+    khong bien mat kem mot dong "khong xep duoc" khong ai hieu tai sao."""
+    if not khoi:
+        return slots
+    ra = [x for x in slots if _gon_trong_khoi(x, duration, slots_per_day, khoi)]
+    return ra or slots
+
+
 def khoa_phai_xep(s):
     """Lop nay co phai viec cua KHOA khong?
 
@@ -340,16 +418,64 @@ def guest_sections_can_thu_gio(data, chi_xet=None):
     ]
 
 
-def _muc_tieu(model, so_lop, dat_duoc, vi_pham_kv, max_day_load, vi_pham_sv=()):
-    """Ham muc tieu chung cua ca hai pha, BON muc uu tien theo THU TU TU DIEN:
+def _theo_thu_tu_khu_vuc(chuyen_di):
+    """{khu_vuc: [BoolVar]} -> list cac nhom bool, tu khu vuc DAT nhat den RE nhat
+    theo THU_TU_KHU_VUC. Khu vuc la (khong co ten trong danh sach) gop chung vao
+    mot nhom cuoi."""
+    con_lai = dict(chuyen_di)
+    nhom = [con_lai.pop(kv) for kv in THU_TU_KHU_VUC if kv in con_lai]
+    khac = [b for kv in sorted(con_lai) for b in con_lai[kv]]
+    if khac:
+        nhom.append(khac)
+    return nhom
+
+
+def _phat_chuyen_di(chuyen_di, tran_duoi, tran_muc):
+    """Chi phi "SO CHUYEN DI cua giang vien" - MOT muc trong thap tu dien, nhung
+    ben trong no cac khu vuc lai xep tu dien voi nhau: bot duoc mot chuyen len Hoa
+    Lac dang gia hon MOI to hop chuyen di My Dinh cong lai.
+
+    chuyen_di: list cac nhom BoolVar tu khu vuc DAT nhat den RE nhat (xem
+               _theo_thu_tu_khu_vuc). Moi bool = mot cap (giang vien, ngay) ma
+               nguoi do PHAI co mat o khu vuc do.
+    tran_duoi: tong gia tri toi da cua moi muc THAP hon (o day la max_day_load).
+    tran_muc:  tran cho rieng muc nay - xem _muc_tieu.
+
+    Tra ve (bieu thuc phat, tran moi); `tran moi` da gom ca tran_duoi.
+
+    VI SAO GOP LAM MOT MUC chu khong tach hai muc rieng nhu SINH VIEN/KHU VUC: he
+    so cua moi muc phai lon hon TONG cac muc duoi, ma so bool chuyen di lon hon
+    han (269 Hoa Lac + 276 My Dinh, so voi 76 vi pham khu vuc). Tach hai muc thi
+    he so cua muc "xep duoc" phong len ~300 lan va ham muc tieu cham tran int64
+    khi du lieu to len. Long trong so o day cho ra DUNG cung mot thu tu ma khong
+    bat cac muc TREN phai phong theo."""
+    phat, tran, w = [], tran_duoi, tran_duoi + 1
+    for bools in reversed(chuyen_di):        # tu khu vuc RE nhat di len
+        if not bools:
+            continue
+        phat.append(w * sum(bools))
+        tran += w * len(bools)
+        # He so cua khu vuc ke tiep: lon hon TAT CA cac muc duoi -> uu tien tuyet
+        # doi. Tru khi da cham tran_muc (du lieu to gap may lan hien nay), luc do
+        # lui ve "nang gap 8 lan": van dung huong uu tien, chi khong con tuyet
+        # doi - hon han de he so tran int64 va solver tra ve rac.
+        w = tran + 1 if tran + 1 <= tran_muc else w * 8
+    return (sum(phat) if phat else 0), tran
+
+
+def _muc_tieu(model, so_lop, dat_duoc, vi_pham_kv, max_day_load, vi_pham_sv=(),
+              chuyen_di=()):
+    """Ham muc tieu chung cua ca hai pha, NAM muc uu tien theo THU TU TU DIEN:
 
         1. XEP DUOC nhieu buoi nhat  (tuyet doi - khong bao gio danh doi)
         2. It cap lop bat SINH VIEN mot nhom hoc hai cho cung luc nhat
            (xem _rang_buoc_nhom_sinh_vien)
         3. It cap (GV, ngay) bi dinh HAI CO SO nhat   (xem _rang_buoc_khu_vuc)
-        4. Tai cua ngay nang nhat thap nhat - dan deu ra ca tuan
+        4. It CHUYEN DI nhat cho moi giang vien: Hoa Lac truoc, roi den My Dinh
+           (xem _phat_chuyen_di va THU_TU_KHU_VUC)
+        5. Tai cua ngay nang nhat thap nhat - dan deu ra ca tuan
 
-    Viet bang trong so chu khong giai bon lan: he so cua muc tren phai lon hon
+    Viet bang trong so chu khong giai nam lan: he so cua muc tren phai lon hon
     TONG GIA TRI TOI DA ma moi muc duoi cong lai co the dat, thi khong to hop nao
     o muc duoi bu noi mot don vi o muc tren.
 
@@ -358,18 +484,35 @@ def _muc_tieu(model, so_lop, dat_duoc, vi_pham_kv, max_day_load, vi_pham_sv=()):
     hai lop cung gio cua mot nhom sinh vien thi khong ai du hai cho mot luc -
     lich do khong dung duoc, khong phai lich xau.
 
+    Vi sao CHUYEN DI dung tren DAN NGAY: muc 5 chu dong DAY cac buoi ra cac ngay
+    khac nhau, va do chinh la cai da rai ba lop Hoa Lac cua mot giang vien ra ba
+    ngay. Hai muc nay nguoc huong nhau nen thu tu la tat ca: dat chuyen di len
+    tren thi dan ngay chi con la tieu chi pha hoa.
+
     So vi pham toi da lay theo DUNG SO BIEN da tao (len(...)) chu khong uoc luong
     theo so lop nhu ban dau: so cap (GV, ngay) hay so cap lop cung nhom deu co the
     nhieu hon so lop, va uoc thap thi thu tu tu dien HONG am tham - solver duoc
     phep danh doi mot bac tren de lay nhieu bac duoi."""
     n_kv, n_sv = len(vi_pham_kv), len(vi_pham_sv)
-    w_kv = so_lop + 2                          # 1 vi pham nang hon moi cach dan ngay
-    w_sv = w_kv * (n_kv + 1) + (so_lop + 2)    # 1 vu trung SV nang hon moi to hop khu vuc
-    # 1 buoi mat cho nang hon tat ca cac muc duoi cong lai.
-    w_dat = w_sv * (n_sv + 1) + w_kv * (n_kv + 1) + (so_lop + 2)
+    tran = so_lop + 1                          # muc 5: max_day_load, he so 1
+
+    # Tran rieng cho muc CHUYEN DI. Moi muc TREN no deu nhan len, nen phai chua
+    # cho san: he so cao nhat ~ tran * (n_kv+1) * (n_sv+1), roi con nhan tiep voi
+    # dat_duoc (toi da ~2*so_lop*(so_lop+1) khi co lop "khong duoc hy sinh", xem
+    # _trong_so_giu_cho). CP-SAT tu choi mien vuot 2^62 nen lay do lam moc.
+    # Tren du lieu that (294 lop) muc nay can ~2.2e7 con tran cho phep ~4.4e8.
+    nhan_len = (n_kv + 1) * (n_sv + 1) * 2 * (so_lop + 1) ** 2
+    phat_di, tran = _phat_chuyen_di(chuyen_di, tran, 2 ** 62 // max(1, nhan_len))
+
+    w_kv = tran + 1                            # 1 vi pham nang hon moi to hop chuyen di
+    tran += w_kv * n_kv
+    w_sv = tran + 1                            # 1 vu trung SV nang hon moi to hop khu vuc
+    tran += w_sv * n_sv
+    w_dat = tran + 1                           # 1 buoi mat cho nang hon tat ca muc duoi
     return (w_dat * dat_duoc
             - w_sv * sum(vi_pham_sv)
             - w_kv * sum(vi_pham_kv)
+            - phat_di
             - max_day_load)
 
 
@@ -447,10 +590,18 @@ def _rang_buoc_nhom_sinh_vien(model, cap_can_ne, bien, co_dinh):
 
 
 def _rang_buoc_khu_vuc(model, data, ngay_bools, co_dinh, num_days):
-    """Rang buoc MEM "1 giang vien khong day 2 co so trong 1 ngay".
+    """Rang buoc MEM "1 giang vien khong day 2 co so trong 1 ngay", VA dem so
+    chuyen di cua tung giang vien.
 
-    Tra ve danh sach BoolVar `vi_pham`, moi cai la mot cap (giang vien, ngay) bi
-    dinh ca hai co so. Ben goi TRU chung trong ham muc tieu.
+    Tra ve (vi_pham, chuyen_di):
+      vi_pham:   [BoolVar] - moi cai la mot cap (giang vien, ngay) bi dinh ca hai
+                 co so. Ben goi TRU chung trong ham muc tieu.
+      chuyen_di: {khu_vuc: [BoolVar]} - moi bool la mot cap (giang vien, ngay) ma
+                 nguoi do PHAI co mat o khu vuc do. Ben goi phat theo THU_TU_KHU_VUC
+                 de gom bot so ngay phai len Hoa Lac (xem _phat_chuyen_di).
+
+    Hai thu di chung mot vong vi dung chung dung mot bien: "GV nay co mat o khu vuc
+    kia trong ngay do khong". Tach ra la tao hai lan cung mot bool.
 
     MEM chu khong CUNG: gio cua phan lon lop da chot san trong file, ma khong it
     cap trong so do von da vi pham san (do duoc 2 truong hop). Rang buoc cung se
@@ -478,26 +629,34 @@ def _rang_buoc_khu_vuc(model, data, ngay_bools, co_dinh, num_days):
         for kv in kv_co_dinh:
             theo_gv.setdefault(khoa, {}).setdefault(kv, [])
 
-    vi_pham = []
-    for (tid, ngay), theo_kv in theo_gv.items():
-        if len(theo_kv) < 2:
-            continue
+    vi_pham, chuyen_di = [], {}
+    # sorted() de mo hinh duoc dung theo mot thu tu co dinh, khong phu thuoc thu
+    # tu chen vao dict - cung ly le voi _rang_buoc_nhom_sinh_vien.
+    for (tid, ngay), theo_kv in sorted(theo_gv.items()):
         co = []
-        for kv, bools in theo_kv.items():
+        for kv, bools in sorted(theo_kv.items()):
             if kv in co_dinh.get((tid, ngay), ()):
                 co.append(1)          # buoi da co cho o khu vuc nay - chac chan co mat
+                # KHONG ke vao chuyen_di: chuyen nay chac chan xay ra, pha nay
+                # khong go duoc, ma hang so trong ham muc tieu thi khong doi
+                # nghiem. Bo di vua giu thap tu dien thap, vua dung nghiep vu -
+                # da phai len do roi thi xep them buoi nua vao dung ngay do la
+                # MIEN PHI, chinh la cai ta muon solver lam.
                 continue
             if not bools:
                 continue
             b = model.NewBoolVar(f"kv_{tid}_{ngay}_{abs(hash(kv)) % 10**6}")
             model.AddMaxEquality(b, bools)   # OR: co it nhat mot buoi o khu vuc nay
             co.append(b)
+            chuyen_di.setdefault(kv, []).append(b)
+        # Vi pham "hai co so mot ngay" chi co nghia khi cap (GV, ngay) nay co the
+        # cham toi tu hai khu vuc tro len; `chuyen_di` o tren thi van dem du.
         if len(co) < 2:
             continue
         v = model.NewBoolVar(f"vipham_kv_{tid}_{ngay}")
         model.Add(sum(co) <= 1).OnlyEnforceIf(v.Not())
         vi_pham.append(v)
-    return vi_pham
+    return vi_pham, chuyen_di
 
 
 def _trong_so_giu_cho(placed, uu_tien_giu):
@@ -625,7 +784,12 @@ def solve_guest_phase(data, time_limit_s=30, dong_bang=None, uu_tien_giu=None,
 
     for s in guest_sections:
         sid = s["id"]
-        windows = data["submissions"][sid]
+        # KHOI CA HOC: bo cac khung lam buoi vat ngang nghi trua (xem KHOI_CA_HOC).
+        # Loc BAN SAO dung cho mo hinh, khong dung vao data["submissions"]: cai do
+        # la "khung gio dieu phoi vien DA BAO", mot su that ve con nguoi - man hinh
+        # phai hien nguyen van, va `submitted_windows` o duoi doc thang tu no.
+        windows = loc_theo_khoi_buoi(
+            data["submissions"][sid], s["duration"], p["slotsPerDay"], khoi_ca_hoc(s))
         start = model.NewIntVar(0, p["numDays"] * p["slotsPerDay"] - 1, f"start_{sid}")
         is_placed = model.NewBoolVar(f"placed_{sid}")
         window_bools = []
@@ -692,7 +856,8 @@ def solve_guest_phase(data, time_limit_s=30, dong_bang=None, uu_tien_giu=None,
         ngay = g["slot"] // p["slotsPerDay"]
         for tid in (g.get("teacherIds") or [g["teacherId"]]):
             kv_co_dinh.setdefault((tid, ngay), set()).add(kv)
-    vi_pham_kv = _rang_buoc_khu_vuc(model, data, ngay_bools, kv_co_dinh, p["numDays"])
+    vi_pham_kv, chuyen_di = _rang_buoc_khu_vuc(
+        model, data, ngay_bools, kv_co_dinh, p["numDays"])
     vi_pham_sv = _rang_buoc_nhom_sinh_vien(model, cap_can_ne or {}, bien_sv, co_dinh_sv)
 
     trong_so = _trong_so_giu_cho(placed, uu_tien_giu)
@@ -703,7 +868,8 @@ def solve_guest_phase(data, time_limit_s=30, dong_bang=None, uu_tien_giu=None,
         model, len(guest_sections),
         dat_duoc=(sum(trong_so[sid] * v for sid, v in placed.items())
                   + manh * sum(dong_bang_hien_dien.values())),
-        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv))
+        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv,
+        chuyen_di=_theo_thu_tu_khu_vuc(chuyen_di)))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit_s
@@ -912,17 +1078,25 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
         # khong thi khai xong lai duoc tu do ca tuan, nguoc han y nghia.
         khai_nhung_het_cho = (not da_khai) and sid in pending_ids
 
+        # KHOI CA HOC: chi ap cho cac nhanh ma HE THONG chon gio (khung da khai,
+        # va mien tu do ca tuan). Hai nhanh GHIM di thang: gio do la quyet dinh
+        # cua con nguoi, he thong khong co quyen doi - y het cach MAX_DAY_INDEX
+        # chi ap cho lop chua co gio (xem domain/time_rules.py).
+        khoi = khoi_ca_hoc(s)
+        def _loc(ds):
+            return loc_theo_khoi_buoi(ds, s["duration"], p["slotsPerDay"], khoi)
+
         if sid in (ghim_tay or {}):
             # Quyet dinh TAY o man TKB - moi nhat nen thang moi thu khac.
             domain_starts = [ghim_tay[sid]]
         elif cam:
-            domain_starts = [v for v in own_valid_starts if v not in cam]
+            domain_starts = _loc([v for v in own_valid_starts if v not in cam])
         elif ghim_theo_file is not None:
             domain_starts = [ghim_theo_file]
         elif da_khai:
-            domain_starts = list(da_khai)
+            domain_starts = _loc(list(da_khai))
         else:
-            domain_starts = own_valid_starts
+            domain_starts = _loc(own_valid_starts)
         if not domain_starts:
             domain_starts = own_valid_starts  # an toan: neu cam het thi bo qua cam
         start = model.NewIntVarFromDomain(cp_model.Domain.FromValues(domain_starts), f"start_{sid}")
@@ -1006,7 +1180,7 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
         ngay = g["slot"] // p["slotsPerDay"]
         for tid in (g.get("teacherIds") or [g["teacherId"]]):
             kv_co_dinh.setdefault((tid, ngay), set()).add(kv)
-    vi_pham_kv = _rang_buoc_khu_vuc(
+    vi_pham_kv, chuyen_di = _rang_buoc_khu_vuc(
         model, data, {sid: {d: [b] for d, b in enumerate(bs)}
                       for sid, bs in on_day_by_section.items()},
         kv_co_dinh, p["numDays"])
@@ -1017,7 +1191,8 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
     model.Maximize(_muc_tieu(
         model, len(resident_sections),
         dat_duoc=sum(trong_so[sid] * v for sid, v in placed.items()),
-        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv))
+        vi_pham_kv=vi_pham_kv, max_day_load=max_day_load, vi_pham_sv=vi_pham_sv,
+        chuyen_di=_theo_thu_tu_khu_vuc(chuyen_di)))
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit_s

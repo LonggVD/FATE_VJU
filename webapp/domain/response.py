@@ -153,6 +153,9 @@ def build_classes_list(data):
             "language": s.get("language"), "otherRequirements": s.get("other_requirements"),
             "notes": s.get("notes"), "coordinatorOverride": s.get("coordinator_override"),
             "roomType": s["room_type"], "duration": s["duration"],
+            # True = so tiet moi buoi la HE THONG SUY RA, chua ai xac nhan. Bang
+            # "Du lieu hoc phan" danh dau de giao vu biet cho nao can kiem lai.
+            "durationAssumed": bool(s.get("duration_assumed")),
             # HOC CHUNG: lop nay la MOT buoi cung voi cac lop nao (xem
             # domain/hoc_chung.py). None = khong hoc chung. Frontend dung de bo
             # qua bao "trung giang vien" va de gop the tren luoi.
@@ -348,12 +351,27 @@ def build_data_response(data, extra=None):
         "numDays": params["numDays"],
         "slotsPerDay": params["slotsPerDay"],
         "duration": params["duration"],
+        # THU TU CO SO tu XA den GAN (scheduler_core.THU_TU_KHU_VUC) - muc 4 cua
+        # ham muc tieu gom chuyen di theo dung thu tu nay. Gui ra de hop thu van
+        # de biet co so nao dang ngat som hon, thay vi chep lai mot ban thu hai
+        # ben JS roi hai noi lech nhau sau lan sua ke tiep.
+        "thuTuKhuVuc": list(sc.THU_TU_KHU_VUC),
+        # KHOI CA HOC cua tung co so (scheduler_core.KHOI_CA_HOC), dang [[tiet dau,
+        # tiet cuoi], ...]. Hop thu van de doc de biet MOT NGAY chua duoc toi da bao
+        # nhieu tiet, tu do tinh "so ngay it nhat phai len co so nay" - khong co no
+        # thi hop thu bao "di lai nhieu" cho ca nhung nguoi khong the gom hon duoc.
+        "khoiCaHoc": {kv: [list(k) for k in khoi]
+                      for kv, khoi in sc.KHOI_CA_HOC.items()},
         "isRealData": bool(extra and extra.get("isRealData")),
         "sourceLabel": (extra or {}).get("sourceLabel"),
         "numTimeAssumed": (extra or {}).get("numTimeAssumed", 0),
         # So lop dang xep bang gia dinh "GV chua khai gio ranh nen coi nhu ranh ca
         # tuan" - de man hinh noi ro day KHONG phai gio GV da xac nhan.
         "numAvailabilityAssumed": data.get("num_availability_assumed", 0),
+        # So lop dang chay bang SO TIET MOI BUOI DO HE THONG SUY RA (file khong ghi
+        # gio nen khong doc duoc) - xem domain/excel_rows.doan_so_tiet().
+        "numDurationAssumed": sum(1 for s in data["sections"].values()
+                                  if s.get("duration_assumed")),
         # Ten file Excel da nap (neu du lieu den tu /api/manual/import/commit).
         # sourceLabel van phai la "Nhap lieu thu cong" de form cho sua, nen nguon
         # goc phai di rieng o day - khong thi giao vu khong con biet dang lam

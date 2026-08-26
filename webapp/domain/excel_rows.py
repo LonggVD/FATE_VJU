@@ -177,7 +177,19 @@ def build_manual_data_from_rows(rows):
         }
         course_ids[key] = cid
 
+    # SO TIET MOI BUOI da biet chac, gom theo hoc phan: lay tu cac dong CO gio
+    # trong file (so tiet = tiet cuoi - tiet dau + 1). Dung de doan cho cac dong
+    # CHUA co gio cua cung hoc phan - xem doan_so_tiet().
+    so_tiet_da_biet = {}
+    for r in rows:
+        # Gom ca hai nguon CHAC CHAN: gio that trong file, va cot "Số tiết" giao vu
+        # ghi. Dong nao co mot trong hai thi cac dong khac cung hoc phan suy theo.
+        n = r["duration"] or r.get("soTiet")
+        if n:
+            so_tiet_da_biet.setdefault(_khoa_hoc_phan(r), []).append(n)
+
     # --- Lop ---
+    so_tiet_doan = set()
     for idx, r in enumerate(rows):
         tkey = (f"__chua_phan_cong_{idx}" if r.get("chuaPhanCong")
                 else fate_import.khoa_gv(r["teacherName"]))
@@ -190,7 +202,11 @@ def build_manual_data_from_rows(rows):
                 if fate_import.khoa_gv(n) in teacher_ids
             ],
             "courseId": course_ids[(r["courseCode"].strip().lower(), r["courseName"].strip().lower())],
-            "duration": r["duration"] or data["params"]["duration"],
+            # Thu tu: gio THAT trong file (tiet cuoi - tiet dau + 1) > cot "Số
+            # tiết" giao vu ghi > suy ra. Gio that thang vi no la lich da chot
+            # voi giang vien; cot "Số tiết" la y dinh, con gio la thuc te.
+            "duration": (r["duration"] or r.get("soTiet")
+                         or doan_so_tiet(r, so_tiet_da_biet, data["params"]["duration"])),
             "classCode": r["classCode"], "program": r["program"],
             "ltCredits": r["ltCredits"], "thCredits": r["thCredits"],
             "cohort": r["cohort"], "expectedStudents": r["expectedStudents"],
@@ -238,8 +254,23 @@ def build_manual_data_from_rows(rows):
                     f"nhưng GIỮ NGUYÊN vì là giờ đã chốt trong file"
                 ),
             })
+        if r["duration"] and r["duration"] < SO_TIET_TOI_THIEU:
+            # GIU NGUYEN gio trong file (do la gio da chot), chi noi ra: mot buoi
+            # 1 tiet gan nhu chac chan la go nham Tiet dau/Tiet cuoi.
+            canh_bao.append({
+                "row": r["excelRow"], "kind": "so_tiet_qua_ngan",
+                "detail": (f"“{r['classCode'] or str(r['courseName'])[:30]}” — tiết "
+                           f"{r['periodStart']}-{r['periodEnd']}, chỉ {r['duration']} tiết"),
+            })
         sid = id_moi(data["sections"])
         data["sections"][sid] = {"id": sid, **fields}
+        if not (r["duration"] or r.get("soTiet")):
+            # So tiet nay la DOAN, khong phai doc duoc tu file - xem doan_so_tiet().
+            # Ghi co len lop de man hinh noi ro; moi lan giao vu luu lai lop qua
+            # form (validate_section_body dung lai fields tu dau) la co tu mat,
+            # dung nghia "nguoi that da xac nhan so tiet nay".
+            data["sections"][sid]["duration_assumed"] = True
+            so_tiet_doan.add(sid)
         apply_section_time(data, sid, teacher, duration, time_info)
 
     dem_lai_so_gv(data)
@@ -248,4 +279,97 @@ def build_manual_data_from_rows(rows):
     # de man hinh noi ro day la GIA DINH, khong phai gio GV da xac nhan.
     data["num_availability_assumed"] = sum(
         1 for s in data["sections"].values() if s.get("availability_assumed"))
+    # Lop dang chay bang SO TIET DOAN (file khong ghi gio nen khong suy ra duoc)
+    # - dem rieng, y het num_availability_assumed o tren.
+    data["num_duration_assumed"] = sum(
+        1 for s in data["sections"].values() if s.get("duration_assumed"))
+    kho_doc = [r for r in rows
+               if r.get("soTietTho") and r.get("soTiet") is None and not r["duration"]]
+    for r in kho_doc:
+        canh_bao.append({
+            "row": r["excelRow"], "kind": "so_tiet_khong_doc_duoc",
+            "detail": (f"“{r['classCode'] or r['courseName'][:30]}” — ô Số tiết ghi "
+                       f"“{r['soTietTho'][:40]}”, không đọc ra số nên đã bỏ qua"),
+        })
+    if so_tiet_doan:
+        canh_bao.append({
+            "row": None, "kind": "so_tiet_doan",
+            "detail": (f"{len(so_tiet_doan)} lớp bỏ trống cả giờ học lẫn ô “Số tiết” nên "
+                       "chưa biết mỗi buổi dạy mấy tiết — hệ thống đang tạm suy ra. "
+                       "Điền cột “Số tiết” trong file là hết phải đoán."),
+        })
     return data, loi, canh_bao
+
+
+# So TUAN hoc mac dinh, dung de doi "gio day ca ky" -> "so tiet moi tuan".
+#
+# 15 la bac pho bien nhat trong du lieu that: chia gio day cho tong so tiet moi
+# tuan cua 145 lop DA CHOT GIO, 56 lop ra dung 15. Cac bac khac (13, 12, 10, 8)
+# deu co that - mon hoc theo dot ngan hon - nen day chi la mot phong doan, khong
+# phai mot phep tinh dung.
+SO_TUAN_MAC_DINH = 15
+
+# SAN DUOI cua so tiet moi buoi. Giao vu da chot: KHONG lop nao day 1 tiet - mot
+# buoi len lop ngan nhat cung la 2 tiet. Ma phep chia "gio day / so tuan" thi ra 1
+# rat de: hoc phan 15 gio (1 tin ly thuyet) chia 15 tuan la dung 1. Tren du lieu
+# that co 2 lop roi vao truong hop nay (FTH2012 "Vi sinh thuc pham" lt=15).
+#
+# Chan o day chu khong o validate_section_body: bat loi o do thi ca DONG bi bo,
+# lop mat sach GV/SV/hoc phan chi vi mot o so tiet - cung cai bay da mac o
+# time_rules.parse_class_time.
+SO_TIET_TOI_THIEU = 2
+
+
+def _khoa_hoc_phan(r):
+    return (r["courseCode"].strip().lower(), r["courseName"].strip().lower())
+
+
+def doan_so_tiet(r, so_tiet_da_biet, mac_dinh):
+    """So tiet moi buoi cho mot dong file khong ghi gio VA cung bo trong cot "Số tiết".
+
+    LUOI DO CUOI CUNG, khong phai duong chinh. Duong chinh la giao vu ghi thang so
+    tiet vao file (cot "Số tiết", ngay sau "Mã lớp học phần" - xem fate_import).
+    Ham nay chi chay khi ca hai nguon chac chan deu trong.
+
+    VI SAO VAN CAN: cot "Số tiết" moi duoc them va con gan nhu trong - tren
+    FATE.TKB.HK1 2026-2027 (1).xlsx chi 5/250 dong da dien, bon file con lai chua
+    co cot nay. Bo han phep suy ra thi 245 lop tut ve hang so 2 nhu cu.
+
+    VI SAO CAN: dong co gio thi so tiet doc thang duoc (tiet cuoi - tiet dau + 1).
+    Dong khong co gio thi truoc day roi thang ve params["duration"] = 2 - mot hang
+    so con sot tu thoi chay du lieu mo phong. Do lai tren 241 lop DA chot gio: neu
+    ap "moi buoi 2 tiet" cho chung thi chi dung 33 lop (14%), va lech LUON ve phia
+    THIEU (150 lop thieu 2 tiet, 57 lop thieu 1, dung 1 lop thua). Tren du lieu
+    that, ca 53/53 lop chua co gio deu dang chay bang con so 2 do.
+
+    Doan theo thu tu BANG CHUNG MANH -> YEU:
+
+    Ket qua LUON >= SO_TIET_TOI_THIEU (xem hang so do). Rieng nhanh 1 duoi day
+    khong bi chan: so tiet doc duoc tu mot dong THAT trong file la su that ve mot
+    lop co that, khong phai phong doan cua he thong.
+
+      1. Cac lop KHAC CUNG HOC PHAN da co gio trong file, neu chung NHAT TRI voi
+         nhau. Day la bang chung truc tiep nhat: cung mot mon, cung cach chia buoi.
+         Khong nhat tri thi bo qua - "Vat ly 1" co ban 3 tiet lan ban 4 tiet thi
+         chon cai nao cung la doan bua.
+      2. GIO DAY ca ky chia cho SO_TUAN_MAC_DINH, lam tron LEN. Do lai tren 241 lop
+         da chot gio: dung 92/158 (58%), so voi 14% cua hang so 2. Lam tron len chu
+         khong lam tron gan vi thieu tiet la khong day het chuong trinh, con thua
+         thi giao vu nhin ra ngay.
+      3. Chiu, tra ve mac dinh - 19/53 lop tren du lieu that bo trong ca cot gio
+         day nen khong con gi de suy.
+
+    SO TIN CHI khong dung duoc, du nghe hop ly nhat: trong chinh file nay, lop 3
+    tin chu yeu xep 4 tiet/tuan (76/98 lop), chi 7 lop xep 3 tiet - vi so tuan hoc
+    khac nhau theo mon. Do thu: doan bang so tin chi chi dung 12,5%, con te hon
+    hang so 2.
+
+    Ben goi PHAI danh dau lop nhan ket qua cua ham nay bang `duration_assumed`:
+    doan sai thi giao vu sua duoc, nhung doan AM THAM thi khong ai biet ma sua."""
+    ds = so_tiet_da_biet.get(_khoa_hoc_phan(r))
+    if ds and len(set(ds)) == 1:
+        return ds[0]
+    gio = (r.get("teachingHoursLt") or 0) + (r.get("teachingHoursTh") or 0)
+    if gio > 0:
+        return max(SO_TIET_TOI_THIEU, -(-int(gio) // SO_TUAN_MAC_DINH))
+    return max(SO_TIET_TOI_THIEU, mac_dinh)

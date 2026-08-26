@@ -30,7 +30,24 @@ export const PROBLEM_TYPE = {
   UNPLACED: "UNPLACED", // CP-SAT khong xep duoc, khong do cap dung gio nao
   MISSING_HOURS: "MISSING_HOURS", // chua co khung gio cu the
   KHAC_CO_SO: "KHAC_CO_SO", // 1 GV bi xep ca hai co so trong cung mot ngay
+  DI_LAI: "DI_LAI", // 1 GV phai len CUNG mot co so qua nhieu ngay trong tuan
 };
+
+// SUC CHUA MOT NGAY (so tiet) o mot co so = KHOI CA HOC DAI NHAT cua no
+// (data.khoiCaHoc, tu scheduler_core.KHOI_CA_HOC). Hoa Lac co hai khoi 2-5 va
+// 6-13 nen suc chua la 8 tiet.
+//
+// Dung de tinh SO NGAY IT NHAT mot giang vien phai len co so do. Truoc day cho
+// nay la mot nguong tho ("tu 3 ngay tro len thi bao"), va no bao sai: mot thay
+// day 18 tiet o Hoa Lac thi 3 ngay da la it nhat co the (18/8 = 2,25 -> 3), gom
+// nua la khong the - bao ra chi lam giao vu mat cong doi chieu roi bo qua.
+// Con so 8 khop dung du lieu that: trong 110 cap (GV, ngay) o Hoa Lac, KHONG cap
+// nao vuot 8 tiet.
+function sucChuaMotNgay(khoiCaHoc, khuVuc) {
+  const khoi = khoiCaHoc?.[khuVuc];
+  if (!khoi?.length) return null;         // co so khong khai bao khoi -> khong doan
+  return Math.max(...khoi.map(([dau, cuoi]) => cuoi - dau + 1));
+}
 
 // CAC LOAI VU DUOC HA CAP KHI MOI LOP LIEN QUAN DA CHOT LICH.
 //
@@ -41,7 +58,11 @@ export const PROBLEM_TYPE = {
 // KHONG gom DUPLICATE (nghi trung lap du lieu - chot lich khong lam mot dong thua
 // bot thua di), khong gom UNPLACED/MISSING_HOURS (viec CHUA XONG, khong phai cam
 // ket da xong).
-const LOAI_HA_CAP_KHI_CHOT = new Set(["CLASH", "SINH_VIEN", "KHAC_CO_SO"]);
+//
+// DI_LAI cung vao day: cach go duy nhat la BO GHIM cac lop roi giai lai, ma lop
+// thuoc mon da chot thi phai Bo chot truoc - lai la mot quyet dinh co y thuc cua
+// con nguoi, khong phai viec hop thu phai nhac.
+const LOAI_HA_CAP_KHI_CHOT = new Set(["CLASH", "SINH_VIEN", "KHAC_CO_SO", "DI_LAI"]);
 
 export const PROBLEM_META = {
   CLASH: {
@@ -69,6 +90,14 @@ export const PROBLEM_META = {
     cls: "clash",
     severity: 1,
     fix: "Dồn về một cơ sở: đổi giờ một buổi sang ngày khác, hoặc đổi địa điểm",
+  },
+  DI_LAI: {
+    label: "Đi lại nhiều ngày",
+    cls: "duplicate",
+    // Duoi moi loai khac: lich VAN DUNG DUOC, chi la ton cong di lai cua giang
+    // vien. Xu sau khi da het cac vu lam lich sai.
+    severity: 4,
+    fix: "Bỏ ghim các lớp ở cơ sở đó rồi giải lại — hệ thống sẽ dồn về ít ngày hơn",
   },
   UNPLACED: {
     label: "Không xếp được",
@@ -714,6 +743,85 @@ export function buildProblemInbox(data, guestResult, residentResult = null, pend
         `${buoi[0].teacherName} bị xếp ở ${noi.join(" và ")} trong cùng ${DAY_LABELS[day]}` +
         ` — ${buoi.map((l) => `${codeOf(l.id)} (${l.location})`).join(", ")}.` +
         " Hai cơ sở cách nhau rất xa, không di chuyển kịp trong ngày.",
+      coordinators: [],
+    });
+  }
+
+  // --- 5. Mot giang vien phai len CUNG MOT CO SO qua nhieu ngay trong tuan ---
+  //
+  // Khac han muc 4: o do la hai co so trong MOT ngay (khong di chuyen kip trong
+  // ngay); o day la MOT co so nhung rai ra nhieu ngay - lich van dung duoc, chi
+  // la nguoi day phai vuot 30km len Hoa Lac ba lan cho sau tiet.
+  //
+  // Solver DA gom o nhung cho no duoc quyen chon (webapp/scheduler_core.py:
+  // _phat_chuyen_di, muc 4 cua ham muc tieu). Nen chi bao khi con lop DANG GHIM:
+  // do la thu duy nhat giao vu lam duoc them. Khong con lop ghim nao ma van rai
+  // ra nhieu ngay thi thuat toan da het cach (khung gio giang vien da khai,
+  // phong, hoac trung voi lop khac) - nhac nua chi lam day hop thu.
+  const khoiCaHoc = data?.khoiCaHoc ?? {};
+  // GHIM doc tu result.overrides - do la nguon that su ma solver ne theo, va no
+  // gom CA gio chot trong file (webapp/domain/pinning.py: ghim_gio_da_chot) lan
+  // ghim tay, dong thoi da tru cac lop vua bam "Bo ghim". Suy lai tu timeAssumed
+  // ben data.classes se sai o dung cho do.
+  const daGhim = new Set();
+  for (const res of [guestResult, residentResult]) {
+    for (const sid of Object.keys(res?.overrides ?? {})) daGhim.add(Number(sid));
+  }
+
+  const theoGvKhuVuc = new Map();
+  for (const l of daXepCuaKhoa) {
+    if (!l.khuVuc || l.day == null) continue;
+    for (const tid of l.teacherIds?.length ? l.teacherIds : [l.teacherId]) {
+      const k = `${tid}|${l.khuVuc}`;
+      if (!theoGvKhuVuc.has(k)) theoGvKhuVuc.set(k, { tid, khuVuc: l.khuVuc, buoi: [] });
+      theoGvKhuVuc.get(k).buoi.push(l);
+    }
+  }
+  for (const { tid, khuVuc, buoi } of theoGvKhuVuc.values()) {
+    const ngays = [...new Set(buoi.map((l) => l.day))].sort((a, b) => a - b);
+    const sucChua = sucChuaMotNgay(khoiCaHoc, khuVuc);
+    if (!sucChua) continue;               // co so khong rang buoc khoi -> khong bao
+
+    // SO NGAY IT NHAT: dua vao TONG SO TIET, khong phai so lop. Buoi cua cung
+    // mot ngay cong don lai; het suc chua mot ngay thi buoc phai sang ngay khac.
+    // Chi bao khi so ngay THUC TE nhieu hon con so nay - tuc that su con gom
+    // duoc. Bang nhau la da toi uu, du la 4 ngay: mot thay day so tiet le thi
+    // di nhien co mot buoi le, do la bat kha khang chu khong phai lich xau.
+    const tongTiet = buoi.reduce((n, l) => n + (l.duration ?? 0), 0);
+    const itNhat = Math.max(1, Math.ceil(tongTiet / sucChua));
+    if (ngays.length <= itNhat) continue;
+
+    // Con phai CO LOP DANG GHIM thi giao vu moi lam duoc gi (bo ghim rooi giai
+    // lai). Khong con lop ghim nao ma van rai ra thi thuat toan da het cach.
+    const ghim = buoi.filter((l) => daGhim.has(l.id)).sort((a, b) => a.slot - b.slot);
+    if (ghim.length === 0) continue;
+
+    const noi = buoi[0].location || khuVuc;
+    const ten = buoi[0].teacherName;
+    const ke = ghim.slice(0, 3).map((l) => codeOf(l.id)).join(", ");
+    items.push({
+      id: `${PROBLEM_TYPE.DI_LAI}:${tid}:${khuVuc}`,
+      type: PROBLEM_TYPE.DI_LAI,
+      teacherId: tid,
+      teacherName: ten,
+      // CHI cac lop DANG GHIM, khong phai ca ${buoi.length} lop: day la danh sach
+      // viec phai lam (bo ghim lop nao), va cung la cac the duoc danh dau tren
+      // luoi - danh dau ca nhung lop solver da tu xep toi uu chi lam nhieu the
+      // co dau "!" ma khong chi ra duoc phai dong vao dau.
+      sectionIds: ghim.map((l) => l.id),
+      sections: ghim.map((l) => ({ ...l, classCode: classCodeById.get(l.id) })),
+      day: ngays[0],
+      when: ngays.map((d) => DAY_LABELS[d]).join(", "),
+      whenShort: `${ngays.length}→${itNhat} ngày`,
+      title: ten,
+      brief: `${noi} · ${ngays.length} ngày, gom được còn ${itNhat}`,
+      detail:
+        `${ten} phải lên ${noi} ${ngays.length} ngày trong tuần`
+        + ` (${ngays.map((d) => DAY_LABELS[d]).join(", ")}) cho ${buoi.length} lớp,`
+        + ` tổng ${tongTiet} tiết — gom lại chỉ cần ${itNhat} ngày`
+        + ` (mỗi ngày ở ${noi} chứa được tối đa ${sucChua} tiết).`
+        + ` ${ghim.length} lớp đang ghim: ${ke}${ghim.length > 3 ? `, +${ghim.length - 3}` : ""}.`
+        + ` Bỏ ghim rồi giải lại để hệ thống dồn về ít ngày hơn.`,
       coordinators: [],
     });
   }

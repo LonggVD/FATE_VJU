@@ -84,7 +84,7 @@ def api_solve_guest(data):
             # vi nua, nen phai bao truoc cho GD1 biet ho o dau.
             result = solve_guest_with_overrides(
                 data,
-                dong_bang=_co_huu_ngoai_pham_vi(data, trong, gio_truoc) if pham_vi else None,
+                dong_bang=_dong_bang_cho_gd1(data, pham_vi, trong, gio_truoc),
                 # Lop thinh giang cua chuong trinh KHAC: da ghim vao cho cu, va
                 # them mot lop bao ve nua - khong duoc hy sinh de xep lop cua pham
                 # vi nay. Xem domain/pham_vi.khong_duoc_hy_sinh.
@@ -162,17 +162,14 @@ def _gio_co_huu_khong_doi_duoc(data):
     return ra
 
 
-def _co_huu_ngoai_pham_vi(data, trong, gio_truoc):
-    """Cac buoi CO HUU ngoai pham vi dang co cho - de dong bang o Giai doan 1.
-
-    Dung khuon lesson ma solve_guest_phase/solve_resident_phase tra ve, vi
-    `dong_bang` doc dung cac truong do (id/slot/duration/roomType/teacherIds)."""
+def _khuon_dong_bang(data, gio):
+    """{section_id: slot} -> danh sach buoi dung khuon ma tham so `dong_bang` cua
+    solve_guest_phase doc (id/slot/duration/roomType/teacherId/teacherIds), tuc
+    cung khuon lesson ma hai pha giai tra ve."""
     ra = []
-    for sid, s in data["sections"].items():
-        if sid in trong or s["teacher_type"] != "RESIDENT":
-            continue
-        slot = gio_truoc.get(sid)
-        if slot is None:
+    for sid, slot in sorted(gio.items()):
+        s = data["sections"].get(sid)
+        if s is None or slot is None:
             continue
         ra.append({
             "id": sid, "slot": slot, "duration": s["duration"],
@@ -180,6 +177,46 @@ def _co_huu_ngoai_pham_vi(data, trong, gio_truoc):
             "teacherIds": list(s.get("teacher_ids") or [s["teacher_id"]]),
         })
     return ra
+
+
+def _dong_bang_cho_gd1(data, pham_vi, trong, gio_truoc):
+    """Cac buoi CO HUU ma Giai doan 1 phai NE ra - ne ca gio giang vien lan phong.
+
+    Gom hai nguon:
+
+      1. LOP CO HUU DA GHIM (luon luon, ke ca xep toan khoa). Giai doan 2 chay sau
+         se khong dich duoc chung: mien cua chung chi con DUNG MOT slot (ghim tay
+         cua giao vu, hoac gio da chot trong file - xem solve_resident_phase). Neu
+         GD1 khong biet ma dat mot lop thinh giang de len dung o do cua cung mot
+         giang vien, thi GD2 khong con duong nao va lop co huu do roi thang vao
+         "khong xep duoc" - mat mot lop DA CHOT GIO voi giang vien.
+
+         Truoc day tham so `dong_bang` CHI duoc truyen khi xep theo pham vi, nen
+         duong toan khoa (duong giao vu bam hang ngay) van ho lo hoan toan. Do tren
+         du lieu that: mot lop thinh giang chua chot gio (#217 AET2019) dung giang
+         vien voi ba lop co huu da ghim (#130, #274, #276) - chua no ra nhung khong
+         co gi ngan.
+
+         `gio_lop_pha_khac` KHONG thay the duoc: no chi vao rang buoc nhom sinh
+         vien, khong vao rang buoc giang vien/phong (xem docstring cua no).
+
+      2. LOP CO HUU NGOAI PHAM VI dang co cho (chi khi xep theo pham vi). Luc do
+         GD2 khong duoc phep dich ho de nhuong cho nua, nen GD1 phai biet truoc ho
+         o dau. Nguon nay dat SAU nguon 1 de thang: vi tri dang hien moi la cho
+         phai giu, du lop do co ghim hay khong.
+
+    Dong bang vao GD1 la interval OPTIONAL co trong so rat nang chu khong CO DINH
+    (xem solve_guest_phase va _trong_so_giu_cho): tap nay khong dam bao sach - file
+    that co dong nhap trung dat cung mot o cho cung mot nguoi - va hai interval CO
+    DINH chong nhau se lam ca lan giai vo nghiem."""
+    gio = dict(_gio_co_huu_khong_doi_duoc(data))
+    if pham_vi:
+        for sid, s in data["sections"].items():
+            if sid in trong or s["teacher_type"] != "RESIDENT":
+                continue
+            if gio_truoc.get(sid) is not None:
+                gio[sid] = gio_truoc[sid]
+    return _khuon_dong_bang(data, gio)
 
 
 @bp.post("/api/solve-resident")

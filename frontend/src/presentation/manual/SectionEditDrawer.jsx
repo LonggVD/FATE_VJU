@@ -324,7 +324,17 @@ export default function SectionEditDrawer({ data, section, onClose, onDuplicated
             <FormRow label="Số SV dự kiến">
               {(id) => <Input id={id} type="number" min={0} value={form.expectedStudents} onChange={set("expectedStudents")} />}
             </FormRow>
-            <FormRow label="Số tiết / buổi" required>
+            {/* durationAssumed: file không ghi giờ nên không đọc được mỗi buổi
+                mấy tiết — hệ thống suy ra (webapp/domain/excel_rows.doan_so_tiet).
+                Phải nói ra ở ĐÚNG ô này: đoán sai thì sửa được, nhưng đoán âm
+                thầm thì không ai biết mà sửa. Lưu lại lớp là cờ tự mất. */}
+            <FormRow
+              label="Số tiết / buổi"
+              required
+              hint={section?.durationAssumed
+                ? "Hệ thống tạm suy ra vì file không ghi giờ — kiểm lại rồi lưu để xác nhận."
+                : undefined}
+            >
               {(id) => <Input id={id} type="number" min={1} max={12} required value={form.duration} onChange={set("duration")} />}
             </FormRow>
           </DrawerSection>

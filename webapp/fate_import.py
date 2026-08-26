@@ -189,6 +189,14 @@ _COLUMN_RULES = (
     ("courseName", lambda leaf, path: leaf == "tên học phần"),
     ("credits", lambda leaf, path: leaf == "số tín chỉ"),
     ("classCode", lambda leaf, path: leaf == "mã lớp học phần"),
+    # SO TIET MOI BUOI, do giao vu ghi thang trong file (cot ngay sau "Mã lớp học
+    # phần"). Khop CHINH XAC de khong an nham "số tín chỉ" / "số giờ dạy" / "số SV";
+    # "tiết đầu"/"tiết cuối" ben khoi Thoi gian cung khong dinh vi khac la.
+    #
+    # Cot nay MOI co: trong 5 file that chi FATE.TKB.HK1 2026-2027 (1).xlsx co no.
+    # Khong co cot -> layout["soTiet"] = None -> col() tra None -> quay ve suy ra
+    # (xem domain/excel_rows.doan_so_tiet). Nen file cu van nap binh thuong.
+    ("soTiet", lambda leaf, path: leaf == "số tiết"),
     ("ltCredits", lambda leaf, path: leaf == "lý thuyết" and "phân bổ" in path),
     ("thCredits", lambda leaf, path: leaf == "thực hành" and "phân bổ" in path),
     ("cohort", lambda leaf, path: leaf == "khóa"),
@@ -623,7 +631,12 @@ def read_rows(source):
     # Excel gop o theo chieu doc cho cac cot muc hoc phan -> dong sau de trong,
     # phai nho lai gia tri dong truoc.
     carry = {"courseCode": None, "courseName": None, "credits": None,
-             "classCode": None, "ltCredits": None, "thCredits": None}
+             "classCode": None, "ltCredits": None, "thCredits": None,
+             # "So tiet" nam trong khoi cot muc HOC PHAN (B..G) nen ke thua y het
+             # credits/ltCredits: Excel gop o doc, dong duoi de trong va phai nho
+             # gia tri dong tren. Vong lap o tren XOA sach carry khi doi TEN hoc
+             # phan, nen no khong bao gio tran sang hoc phan khac.
+             "soTiet": None}
     # Chi so cac dong ket qua ma LOP gan nhat sinh ra - de dong GV phu ngay duoi
     # biet gop nguoi vao dau (xem khoi "DONG GIANG VIEN PHU" ben duoi).
     chi_so_lop_truoc = []
@@ -796,6 +809,11 @@ def read_rows(source):
             "courseName": carry["courseName"],
             "credits": carry["credits"],
             "classCode": carry["classCode"] or "",
+            # So tiet giao vu ghi thang trong file. None = o trong HOAC ghi thu gi
+            # do khong doc ra so ("2 hoặc 3") - `soTietTho` giu nguyen van de
+            # domain/excel_rows.py bao ra, thay vi im lang quay ve suy doan.
+            "soTiet": carry["soTiet"],
+            "soTietTho": _text(col(row, "soTiet")),
             "ltCredits": carry["ltCredits"],
             "thCredits": carry["thCredits"],
             "cohort": _text(col(row, "cohort")),

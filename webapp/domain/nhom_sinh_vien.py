@@ -108,11 +108,20 @@ def gio_lop_khong_xep(data):
 
 
 def hoc_truc_tuyen(s):
-    """Lop nay hoc TRUC TUYEN - khong phai mot buoi hoc co dinh o mot cho.
+    """Lop nay hoc TRUC TUYEN - khong phai mot buoi hoc co dinh o mot cho, nen no
+    khong giu chan sinh vien va khong chiem gio cua mon nao.
 
-    Doc o "Hinh thuc" (cot Excel "Hinh thuc giang day"). File that go tay nen mot
-    y duoc viet nhieu kieu: "Truc tuyen", "Online", "LMS" deu la mot - deu la mon
-    hoc linh dong, len thoi khoa bieu chi de co trong danh sach dang ky.
+    Doc o "Hinh thuc" (cot Excel "Hinh thuc giang day").
+
+    "LMS" KHONG duoc mien, du truoc day co. Giao vu da xac nhan: mon ghi LMS van
+    la buoi hoc that, sinh vien phai co mat dung gio do. Truoc khi sua, "Tieng Anh
+    B1 (LMS)" (Hinh thuc = "LMS") duoc coi la linh dong nen he thong tu do xep mon
+    khac de len: tren du lieu that, "Khoa hoc toan cau va moi truong" (VJU2012-1,
+    FTH/VJU2026) bi xep dung Thu 4 tiet 2-5 - trung khit lop Tieng Anh B1 cua CUNG
+    nhom sinh vien do. Mien LMS go bo 175 cap khoi rang buoc.
+
+    Con "Truc tuyen"/"Online" thi van mien: do la mon linh dong that, len thoi khoa
+    bieu chi de co trong danh sach dang ky.
 
     "Online
 Truc tiep" thi KHONG tinh: lop do CO buoi hoc that tai lop, sinh vien
@@ -121,7 +130,7 @@ Truc tiep" thi KHONG tinh: lop do CO buoi hoc that tai lop, sinh vien
     t = sc.bo_dau(s.get("teaching_mode"))
     if not t or "truc tiep" in t:
         return False
-    return "truc tuyen" in t or "online" in t or "lms" in t
+    return "truc tuyen" in t or "online" in t
 
 
 def cung_gio_la_dung_y(data, sid_a, sid_b):

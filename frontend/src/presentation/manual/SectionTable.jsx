@@ -2,12 +2,12 @@ import { useLayoutEffect, useRef } from "react";
 import { Lock, LockOpen } from "lucide-react";
 import { Pill } from "@/components/shared/pill";
 
-// BANG MIRROR 29 COT cua file Excel ke hoach giang day - trai tim cua man "Du
+// BANG MIRROR 30 COT cua file Excel ke hoach giang day - trai tim cua man "Du
 // lieu hoc phan". Tach khoi ManualEntryPage vi day la mot khoi tu chung: nhan
 // danh sach lop da loc, ve ra bang, bao ra ngoai khi nguoi dung bam.
 //
 // Giu nguyen CSS cu (.xls-*): day la ban sao CO CHU Y cua file Excel goc, mat do
-// rat day (29 cot, header 3 tang, rowSpan merge-xuong). Padding px-3 py-3 cua
+// rat day (30 cot, header 3 tang, rowSpan merge-xuong). Padding px-3 py-3 cua
 // shadcn Table se lam no phinh gap may lan va mat cong dung.
 
 // Tone thay cho cac class danger/warn/ok cu - dung chung bo 6 tone cua design
@@ -40,7 +40,7 @@ function dayNumber(day) {
 // Toan bo chi tiet chot lich, gop thanh MOT chuoi cho tooltip: ai chot, luc nao,
 // bao nhieu lop, ghi chu. Truoc day mo ra thanh 3 dong chu in san trong cot
 // "Chot lich" - lap lai o moi hoc phan va keo cot rong ra, trong khi bang da co
-// 29 cot. Nay trang thai chi con mot badge duoi ten mon, chi tiet nam o day.
+// 30 cot. Nay trang thai chi con mot badge duoi ten mon, chi tiet nam o day.
 function nhanChot(chot) {
   if (!chot) return "";
   const luc = (chot.at || "").slice(0, 16).replace("T", " ");
@@ -136,7 +136,7 @@ export default function SectionTable({
 
           Truoc do dung vach doc 2px, nhung vien bi rang cua khi nguoi dung
           zoom le (chieu cao o ra so thap phan, moi o lam tron mot kieu) -
-          ma bang 29 cot thi zoom nho lai la phan xa tu nhien. Nen khong co
+          ma bang 30 cot thi zoom nho lai la phan xa tu nhien. Nen khong co
           vien de lam tron nen dung vung o moi muc zoom.
 
           Class dat TRUC TIEP len o, khong dung :nth-child: dong DAU moi nhom
@@ -149,6 +149,11 @@ export default function SectionTable({
           <th rowSpan={3} className="xls-z-course xls-c-tc">Số tín chỉ</th>
           <th rowSpan={3} className="xls-z-course xls-chot-head">Chốt lịch</th>
           <th rowSpan={3}>Mã lớp học phần</th>
+          {/* SO TIET moi buoi day - dung vi tri nhu trong file Excel (cot ngay
+              sau "Mã lớp học phần"). Truoc day bang bo qua cot nay hoan toan,
+              nen giao vu dien so tiet vao file xong khong co cho nao doi chieu
+              xem he thong doc duoc chua. */}
+          <th rowSpan={3}>Số tiết</th>
           <th colSpan={2}>Phân bổ TC</th>
           <th rowSpan={3}>Khóa</th>
           <th rowSpan={3}>CTĐT</th>
@@ -207,7 +212,7 @@ export default function SectionTable({
                   no tu nhien. Cot "Chot lich" ben canh chi con NUT.
                   Chi tiet (nguoi chot, luc nao, ghi chu) vao tooltip -
                   truoc day in het ra o rieng, lap lai o moi hoc phan va
-                  keo cot rong ra ~9rem trong khi bang da co 29 cot. */}
+                  keo cot rong ra ~9rem trong khi bang da co 30 cot. */}
               {i === 0 && (
                 <td className="xls-course xls-z-course xls-c-ten" rowSpan={g.rows.length} onClick={onOpenCourse(g.courseId)}>
                   {/* Bo trong DIV chu khong dat flex thang len <td>: mot o
@@ -293,6 +298,16 @@ export default function SectionTable({
                   </button>
                 )}
               </td>
+              {/* durationAssumed = file bo trong CA gio hoc lan o "Số tiết", he
+                  thong tam suy ra (webapp/domain/excel_rows.doan_so_tiet). Danh
+                  dau bang "?" chu khong giau di: con so van phai hien de xep lich
+                  doc duoc, nhung giao vu phai phan biet duoc cai nao la that. */}
+              <td className={c.durationAssumed ? "xls-doan" : undefined}
+                  title={c.durationAssumed
+                    ? "Hệ thống tạm suy ra — file bỏ trống cả giờ học lẫn ô “Số tiết”. Mở lớp để xác nhận."
+                    : undefined}>
+                {c.duration ?? "—"}{c.durationAssumed && <span className="xls-doan-dau"> ?</span>}
+              </td>
               <td>{c.ltCredits ?? "—"}</td>
               <td>{c.thCredits ?? "—"}</td>
               <td>{c.cohort || "—"}</td>
@@ -358,7 +373,7 @@ export default function SectionTable({
       {rows.length === 0 && (
         <tbody>
           <tr>
-            <td colSpan={29} className="text-muted-foreground p-6 text-center">
+            <td colSpan={30} className="text-muted-foreground p-6 text-center">
               Chưa có lớp nào khớp bộ lọc.
             </td>
           </tr>
