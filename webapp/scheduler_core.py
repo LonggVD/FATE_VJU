@@ -141,12 +141,10 @@ THU_TU_KHU_VUC = ("hoa lac", "my dinh")
 # it nhat mot buoi sai luat, vi valid_starts() truoc day chi kiem "dung tran sang
 # ngay hom sau".
 #
-# MY DINH: cung cam vat ngang nghi trua, va khoi sang cung bat dau tu TIET 2.
-# Truoc day la (1, 5), dua tren 3/76 lop My Dinh da chot gio bat dau tiet 1. Khoa
-# ECE tra lai ban xep HK2 2026-2027 voi ghi chu "Xep tu tiet 2" o dung ba lop My
-# Dinh ma he thong dat vao tiet 1-3: tiet 1 la ngoai le con nguoi tu chon, khong
-# phai gio he thong duoc tu y dung. Ba lop chot gio tiet 1 kia khong thanh sai
-# luat: khoi ca hoc chi ap khi HE THONG chon gio (xem cuoi chu thich nay).
+# MY DINH: cung cam vat ngang nghi trua, nhung khoi sang bat dau tu TIET 1 chu
+# khong phai tiet 2 - khac Hoa Lac o dung cho do. Du lieu that noi ro: trong 76
+# lop My Dinh da chot gio co 3 lop bat dau tiet 1, con Hoa Lac thi 0/133. Lay
+# (2,5) cho ca hai se bien 3 lop do thanh sai luat oan.
 #
 # Ca hai co so deu KHONG co ranh gioi sau tiet 9: giao vu da chot la tu tiet 6 den
 # 13 mot dai lien. Nen "ca toi" chi la mot cach goi, khong phai mot rang buoc -
@@ -160,20 +158,7 @@ THU_TU_KHU_VUC = ("hoa lac", "my dinh")
 # loc_theo_khoi_buoi() ve cach ha canh an toan.
 KHOI_CA_HOC = {
     "hoa lac": ((2, 5), (6, 13)),
-    "my dinh": ((2, 5), (6, 13)),
-}
-
-# TIET CUOI ma HE THONG duoc chon o tung co so. HOA LAC: 9 - khoa ECE tra lai ban
-# xep HK2 2026-2027 vi ECE1004 bi dat Thu 5 tiet 10-12: "o Hoa Lac khong hoc muon
-# the nay, hoc den tiet 9 thoi". Co so khong co ten o day (My Dinh) van duoc xep
-# ca toi khi ban ngay het cho - xem TIET_CUOI_BAN_NGAY.
-#
-# Tach khoi KHOI_CA_HOC chu khong sua (6, 13) thanh (6, 9): KHOI_CA_HOC con la
-# "mot ngay o co so nay chua duoc bao nhieu tiet" cho hop thu van de
-# (frontend problemInbox.js: sucChuaMotNgay), va lop CON NGUOI chot gio o Hoa Lac
-# van co buoi keo qua tiet 9 (thuc hanh, tieng Anh LMS).
-TIET_CUOI_HE_THONG_CHON = {
-    "hoa lac": 9,
+    "my dinh": ((1, 5), (6, 13)),
 }
 
 
@@ -183,16 +168,6 @@ def khoi_ca_hoc(s):
     None = khong rang buoc: co so khong co trong KHOI_CA_HOC, hoac lop chua ghi
     dia diem / hoc online (khu_vuc tra None)."""
     return KHOI_CA_HOC.get(khu_vuc(s))
-
-
-def khoi_he_thong_chon(s):
-    """Cac khoi ca hoc ma HE THONG duoc dat mot buoi cua lop nay vao: khoi_ca_hoc
-    da cat o TIET_CUOI_HE_THONG_CHON cua co so. None = khong rang buoc."""
-    khoi = khoi_ca_hoc(s)
-    cuoi = TIET_CUOI_HE_THONG_CHON.get(khu_vuc(s))
-    if not khoi or cuoi is None:
-        return khoi
-    return tuple((a, min(b, cuoi)) for a, b in khoi if a <= cuoi)
 
 
 def _gon_trong_khoi(slot, duration, slots_per_day, khoi):
@@ -861,7 +836,7 @@ def solve_guest_phase(data, time_limit_s=30, dong_bang=None, uu_tien_giu=None,
         # la "khung gio dieu phoi vien DA BAO", mot su that ve con nguoi - man hinh
         # phai hien nguyen van, va `submitted_windows` o duoi doc thang tu no.
         windows = loc_theo_khoi_buoi(
-            data["submissions"][sid], s["duration"], p["slotsPerDay"], khoi_he_thong_chon(s))
+            data["submissions"][sid], s["duration"], p["slotsPerDay"], khoi_ca_hoc(s))
         start = model.NewIntVar(0, p["numDays"] * p["slotsPerDay"] - 1, f"start_{sid}")
         is_placed = model.NewBoolVar(f"placed_{sid}")
         window_bools = []
@@ -1155,7 +1130,7 @@ def solve_resident_phase(data, frozen_guest_lessons, forbidden=None, time_limit_
         # va mien tu do ca tuan). Hai nhanh GHIM di thang: gio do la quyet dinh
         # cua con nguoi, he thong khong co quyen doi - y het cach MAX_DAY_INDEX
         # chi ap cho lop chua co gio (xem domain/time_rules.py).
-        khoi = khoi_he_thong_chon(s)
+        khoi = khoi_ca_hoc(s)
         def _loc(ds):
             return loc_theo_khoi_buoi(ds, s["duration"], p["slotsPerDay"], khoi)
 
