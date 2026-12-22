@@ -214,8 +214,17 @@ export function buildScheduleView({ data, guestResult, residentResult, inbox, fi
   const programs = [...new Set(withFlags.flatMap((l) => l.programParts))].sort((a, b) =>
     a.localeCompare(b),
   );
+  // Liet ke MOI nguoi dung lop, khong chi nguoi dau danh sach. Bo loc ben tren da
+  // xet ca nhom (teacherIds), nhung o chon truoc day chi gom teacherId: nguoi
+  // chi dong giang (dung thu hai o VJU2014-2) khong co ten trong o chon - khong
+  // xem va khong xuat duoc lich cua nguoi do.
+  const tenGv = new Map((data?.teachers ?? []).map((t) => [t.id, t.name]));
   const teachers = [
-    ...new Map(withFlags.map((l) => [l.teacherId, l.teacherName])).entries(),
+    ...new Map(withFlags.flatMap((l) => [
+      [l.teacherId, l.teacherName],
+      ...(l.teacherIds ?? []).filter((tid) => tid !== l.teacherId && tenGv.has(tid))
+        .map((tid) => [tid, tenGv.get(tid)]),
+    ])).entries(),
   ]
     .map(([id, name]) => ({ id, name }))
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));

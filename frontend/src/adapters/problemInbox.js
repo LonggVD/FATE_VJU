@@ -62,7 +62,14 @@ function sucChuaMotNgay(khoiCaHoc, khuVuc) {
 // DI_LAI cung vao day: cach go duy nhat la BO GHIM cac lop roi giai lai, ma lop
 // thuoc mon da chot thi phai Bo chot truoc - lai la mot quyet dinh co y thuc cua
 // con nguoi, khong phai viec hop thu phai nhac.
-const LOAI_HA_CAP_KHI_CHOT = new Set(["CLASH", "SINH_VIEN", "KHAC_CO_SO", "DI_LAI"]);
+//
+// KHONG gom CLASH (trung giang vien). Mot nguoi khong day duoc hai lop cung luc,
+// nen "ca hai da chot" khong phai la "khong con viec gi de lam": buoc Xep thinh
+// giang se BO MOT trong hai lop. Do tren file TKB ECE HK2 2026-2027: ECE3007 va
+// BCE3007 (cung thay, cung Thu 6 tiet 1-3, ghi chu "hoc ghep") deu chot gio tu
+// file - hop thu bao "Khong co van de nao", bam Xep thi BCE3007 mat cho (9/10).
+// Con viec phai lam la danh dau HOC CHUNG, va nut do chi co o vu dang mo.
+const LOAI_HA_CAP_KHI_CHOT = new Set(["SINH_VIEN", "KHAC_CO_SO", "DI_LAI"]);
 
 export const PROBLEM_META = {
   CLASH: {

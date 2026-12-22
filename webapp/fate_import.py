@@ -44,6 +44,9 @@ _PERSON_TITLE_RE = re.compile(r"\b(gs|pgs|ts|ths|cn|bs|kts|ks|kỹ sư|dr|prof)\
 # Manh CHI co hoc ham/hoc vi, khong co ten nguoi.
 _CHI_HOC_HAM_RE = re.compile(r"^(gs|pgs|ts|ths|cn|bs|kts|ks|dr|prof)(\.\s*(gs|pgs|ts|ths))*\.?$",
                              re.IGNORECASE)
+# Hoc ham/hoc vi go LIEN vao dau o ten ("TS. Nguyen Van A", "PGS.TS. ...").
+_HOC_HAM_DAU_TEN_RE = re.compile(
+    r"^((gs|pgs|ts|ths|cn|bs|kts|ks|dr|prof)\b\.?\s*)+", re.IGNORECASE)
 # So thu tu nguoi viet vao dau o ten (HK2 dong 178-185: "1. TS. Pham Hoai Luan").
 _SO_THU_TU_RE = re.compile(r"^\d+\s*[.)]\s*")
 
@@ -76,6 +79,44 @@ def khoa_gv(name):
     s = _SO_THU_TU_RE.sub("", _chuan(name))
     s = _PERSON_TITLE_RE.sub(" ", s)
     return " ".join(re.sub(r"[.,;:()\-–]", " ", s).split())
+
+
+# So tiet giao vu ghi bang CHU o cot Ghi chu/Yeu cau khac: "Xếp 3 tiết/tuần".
+_SO_TIET_GHI_CHU_RE = re.compile(r"xếp\s*(\d+)\s*tiết\s*/\s*tuần", re.IGNORECASE)
+
+
+def so_tiet_trong_ghi_chu(*cac_o):
+    """So tiet moi tuan ma giao vu ghi trong o chu tu do, None neu khong ghi.
+
+    File "TKB ECE" (HK2 2026-2027) khong co cot "Số tiết"; 8/9 lop chua co gio
+    ghi "Xếp 3 tiết/tuần" (hoac 2) o cot Ghi chu. Khong doc thi he thong tu doan
+    tu gio day ca ky va sai 6/8 lop (doan 4 trong khi ghi 3, doan 2 trong khi
+    ghi 3).
+
+    Chi nhan dung mau "Xếp N tiết/tuần": do la cau giao vu viet de noi so tiet.
+    Cac con so khac trong ghi chu ("1 lịch online 1 tiết", "tiết 11 hoặc tiết 12")
+    khong phai so tiet cua buoi nay."""
+    for o in cac_o:
+        m = _SO_TIET_GHI_CHU_RE.search(unicodedata.normalize("NFC", o or ""))
+        if m and 1 <= int(m.group(1)) <= MAX_TIET:
+            return int(m.group(1))
+    return None
+
+
+def tach_hoc_ham(name):
+    """"TS. Nguyen Van A" -> ("TS.", "Nguyen Van A"); khong co hoc ham -> ("", ten).
+
+    Ban ghi giang vien co truong `title` rieng va man hinh in `title + name`. O
+    ten cua file HK2 2026-2027 go kem hoc vi cho 14 nguoi, nen man Giang vien
+    hien "TS. TS. Nguyen Van A", con luoi va file xuat thi nguoi co hoc vi
+    nguoi khong.
+
+    O chi co hoc ham (khong con ten) thi giu nguyen: do khong phai mot cai ten
+    de tach."""
+    m = _HOC_HAM_DAU_TEN_RE.match(name or "")
+    if not m or m.end() == len(name):
+        return "", name
+    return "".join(m.group(0).split()), name[m.end():].strip()
 
 
 def _split_names(cell):
@@ -812,7 +853,8 @@ def read_rows(source):
             # So tiet giao vu ghi thang trong file. None = o trong HOAC ghi thu gi
             # do khong doc ra so ("2 hoặc 3") - `soTietTho` giu nguyen van de
             # domain/excel_rows.py bao ra, thay vi im lang quay ve suy doan.
-            "soTiet": carry["soTiet"],
+            "soTiet": carry["soTiet"] or so_tiet_trong_ghi_chu(
+                _text(col(row, "notes")), _text(col(row, "otherRequirements"))),
             "soTietTho": _text(col(row, "soTiet")),
             "ltCredits": carry["ltCredits"],
             "thCredits": carry["thCredits"],
@@ -848,10 +890,19 @@ def read_rows(source):
             "prevTeacherOrg": _text(col(row, "prevTeacherOrg")),
         }
 
+        # HINH THUC ghi theo TUNG BUOI: o gio "6\n3" di voi o hinh thuc "Trực tiếp\n
+        # Trực tuyến" thi buoi thu k lay dong thu k. De nguyen ca o cho moi buoi thi
+        # buoi truc tiep cung mang chu "trực tuyến" va bi coi la khong o co so nao
+        # (scheduler_core.khu_vuc) - mat kiem hai co so mot ngay cho buoi do.
+        # Chi tach khi so dong KHOP so buoi doc duoc; lech thi giu nguyen ca o.
+        hinh_thuc = [x.strip() for x in str(col(row, "teachingMode") or "").splitlines() if x.strip()]
+        theo_buoi = (len(sessions) > 1 and len(hinh_thuc) == len(sessions)
+                     and len(_structured_sessions(row, layout, col)) == len(sessions))
         chi_so_lop_truoc = list(range(len(rows), len(rows) + len(sessions)))
-        for day, p_start, p_end in sessions:
+        for k, (day, p_start, p_end) in enumerate(sessions):
             rows.append({
                 **base,
+                **({"teachingMode": hinh_thuc[k]} if theo_buoi else {}),
                 "day": day,
                 "periodStart": p_start,
                 "periodEnd": p_end,

@@ -19,7 +19,7 @@ def overlaps(a, dur_a, b, dur_b):
     return not (a + dur_a <= b or b + dur_b <= a)
 
 
-def parse_class_time(body, slots_per_day, teacher_type=None, enforce_cap=True):
+def parse_class_time(body, slots_per_day, teacher_type=None, enforce_cap=True, ngay_dang_co=None):
     """Doc {day, periodStart, periodEnd, autoSchedule} tu body 1 lop nhap tay -
     day gio da CHOT boi con nguoi cho dung lop nay (khac voi 'khung gio ranh cua
     GV' o /api/manual/teacher, von la nhieu lua chon de GV/dieu phoi vien khai
@@ -39,6 +39,11 @@ def parse_class_time(body, slots_per_day, teacher_type=None, enforce_cap=True):
     Truoc day cho nay tra (None, None) = bo gio, chuyen "de he thong tu xep": lam
     15 lop cua HK1 2026-2027-2 (thuc tap/thuc hanh/do an xep Thu 7-Chu nhat) mat
     gio thuc.
+
+    ngay_dang_co: Thu (0-6) lop DANG nam, khi sua mot lop da co gio. Lop da o
+    ngoai quy dinh ngay (do an Thu 7 cua GV co huu, gio chot trong file) thi sua
+    tiet/ghi chu ma GIU NGUYEN Thu do van phai luu duoc: vi pham khong phai do lan
+    sua nay tao ra. Doi sang mot Thu KHAC vuot quy dinh thi van bi chan.
 
     Tiet ngoai pham vi thi van bo gio (khong bo lop) - xem trong than ham."""
     if body.get("autoSchedule"):
@@ -60,7 +65,8 @@ def parse_class_time(body, slots_per_day, teacher_type=None, enforce_cap=True):
         return None, "Thứ/Tiết không hợp lệ."
     # Quy dinh ngay: CHI ap khi go tay (enforce_cap=True). Gio tu file la gio da
     # chot - giu nguyen, chi ghi nhan de bao o buoc xem truoc.
-    if enforce_cap and teacher_type is not None and day > sc.max_day_index(teacher_type):
+    if (enforce_cap and teacher_type is not None and day != ngay_dang_co
+            and day > sc.max_day_index(teacher_type)):
         max_label = DAY_LABELS_VN[sc.max_day_index(teacher_type)]
         loai = "Thỉnh giảng" if teacher_type == "GUEST" else "Cơ hữu"
         return None, f"{loai} chỉ được dạy tới {max_label}."

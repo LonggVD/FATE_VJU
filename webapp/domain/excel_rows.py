@@ -72,17 +72,18 @@ def build_manual_data_from_rows(rows):
         nguoi bi tach lam hai va het phat hien duoc trung lich cua chinh ho.
 
         Khoa gop BO hoc ham/so thu tu/dau cau (fate_import.khoa_gv) - xem chu
-        thich o do; ten HIEN THI giu nguyen cach ghi trong file (uu tien ban day
-        du hon, thuong la ban co hoc ham).
+        thich o do. Hoc ham go lien trong o ten duoc tach sang truong `title`
+        (fate_import.tach_hoc_ham); ten HIEN THI la phan con lai.
         """
-        name = " ".join(str(name or "").split())
+        hoc_ham, name = fate_import.tach_hoc_ham(" ".join(str(name or "").split()))
+        title = title or hoc_ham
         key = fate_import.khoa_gv(name)
         if key in teacher_ids:
             t = data["teachers"][teacher_ids[key]]
             if name and name != t["name"]:
                 bien_the.setdefault(t["id"], {t["name"]}).add(name)
                 if len(name) > len(t["name"]):
-                    t["name"] = name  # ban ghi day du hon (thuong la co hoc ham)
+                    t["name"] = name  # ban ghi day du hon
             if org and org != t["org"]:
                 if t["org"]:
                     org_khac.setdefault(t["id"], {t["org"]}).add(org)
@@ -356,8 +357,12 @@ def doan_so_tiet(r, so_tiet_da_biet, mac_dinh):
          da chot gio: dung 92/158 (58%), so voi 14% cua hang so 2. Lam tron len chu
          khong lam tron gan vi thieu tiet la khong day het chuong trinh, con thua
          thi giao vu nhin ra ngay.
-      3. Chiu, tra ve mac dinh - 19/53 lop tren du lieu that bo trong ca cot gio
-         day nen khong con gi de suy.
+      3. Cot gio day TRONG ("So gio thuc day" cua file HK2 2026-2027 trong ca 248
+         dong) -> lay gio LT + TH o khoi "Phan bo TC theo Khung CTDT", cung phep
+         chia. Hai cot do ghi GIO ca ky chu khong phai tin chi (42/6, 30/30,
+         10/40). Do tren 48 lop da chot gio cua file HK2: dung 23, lech khong qua
+         1 tiet 41; hang so 2 thi dung 3.
+      4. Chiu, tra ve mac dinh - khong con cot nao de suy.
 
     SO TIN CHI khong dung duoc, du nghe hop ly nhat: trong chinh file nay, lop 3
     tin chu yeu xep 4 tiet/tuan (76/98 lop), chi 7 lop xep 3 tiet - vi so tuan hoc
@@ -369,7 +374,8 @@ def doan_so_tiet(r, so_tiet_da_biet, mac_dinh):
     ds = so_tiet_da_biet.get(_khoa_hoc_phan(r))
     if ds and len(set(ds)) == 1:
         return ds[0]
-    gio = (r.get("teachingHoursLt") or 0) + (r.get("teachingHoursTh") or 0)
+    gio = ((r.get("teachingHoursLt") or 0) + (r.get("teachingHoursTh") or 0)
+           or (r.get("ltCredits") or 0) + (r.get("thCredits") or 0))
     if gio > 0:
         return max(SO_TIET_TOI_THIEU, -(-int(gio) // SO_TUAN_MAC_DINH))
     return max(SO_TIET_TOI_THIEU, mac_dinh)

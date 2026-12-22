@@ -48,7 +48,7 @@ def empty_manual_data():
     }
 
 
-def validate_section_body(data, body, enforce_day_cap=True):
+def validate_section_body(data, body, enforce_day_cap=True, ngay_dang_co=None):
     """Doc + validate toan bo body cho 1 lop - dung chung cho POST tao moi va
     PATCH sua (PATCH doi hoi gui DU ca form, khong merge tung phan field-mot, de
     tranh tinh sai submissions khi chi doi 1 vai field ma thieu ngu canh gio/GV
@@ -102,6 +102,7 @@ def validate_section_body(data, body, enforce_day_cap=True):
 
     time_info, time_err = parse_class_time(
         body, data["params"]["slotsPerDay"], teacher["type"], enforce_cap=enforce_day_cap,
+        ngay_dang_co=ngay_dang_co,
     )
     if time_err:
         return None, None, None, None, time_err

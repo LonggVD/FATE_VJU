@@ -4,7 +4,7 @@
 from flask import Blueprint, jsonify, request
 
 from api.common import can_du_lieu, loi, tra_du_lieu
-from domain.chot import khoa_vi_da_chot
+from domain.chot import khoa_vi_da_chot, slot_dang_hien
 from domain.hoc_chung import thanh_vien
 from domain.luoi import attach_ca_hai, attach_override_metadata, dong_bo_ket_qua
 from domain.pinning import bo_ghim_ca_nhom, detect_move_conflict
@@ -64,7 +64,12 @@ def api_move_lesson(data):
     day, period = divmod(slot, p["slotsPerDay"])
     if not (0 <= day < p["numDays"]) or period + s["duration"] > p["slotsPerDay"]:
         return loi("Khung giờ không hợp lệ (vượt ngày hoặc vượt tiết).")
-    if day > sc.max_day_index(s["teacher_type"]):
+    # Keo trong CHINH Thu lop dang nam thi khong xet quy dinh ngay: lop da o ngoai
+    # quy dinh (gio chot trong file) la quyet dinh cua con nguoi, doi tiet khong
+    # tao them vi pham - xem time_rules.parse_class_time(ngay_dang_co).
+    slot_cu = slot_dang_hien(data, section_id)
+    ngay_cu = None if slot_cu is None else slot_cu // p["slotsPerDay"]
+    if day != ngay_cu and day > sc.max_day_index(s["teacher_type"]):
         max_label = DAY_LABELS_VN[sc.max_day_index(s["teacher_type"])]
         nhan = "Thỉnh giảng" if s["teacher_type"] == "GUEST" else "Cơ hữu"
         return loi(f"{nhan} chỉ được dạy tới {max_label}.")

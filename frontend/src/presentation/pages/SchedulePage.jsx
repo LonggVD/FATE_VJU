@@ -18,7 +18,7 @@ import MoveReasonDialog from "../schedule/MoveReasonDialog";
 import SaveMoveDialog from "../schedule/SaveMoveDialog";
 import PendingMoveBanner from "../schedule/PendingMoveBanner";
 import { slotRangeLabel } from "../../adapters/crossConflictAnalysis";
-import { dungDuLieuXuatLuoi, moTaBoLocDangDung, nhanHocKy } from "../../adapters/xuatLuoi";
+import { dungDuLieuXuatLuoi, moTaBoLocDangDung, nhanHocKy, tenBoLocChoFile } from "../../adapters/xuatLuoi";
 import * as scheduler from "../../services/schedulerService";
 import SolverProgress from "../SolverProgress";
 import { Notice } from "@/components/shared/notice";
@@ -111,6 +111,16 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
 
   const legend = useMemo(() => buildLegend(view.lessons, f.colorBy), [view.lessons, f.colorBy]);
 
+  // Vu dang chon da duoc GO (vd vua danh dau HOC CHUNG) thi bo chon theo. Nut "Bo
+  // chon, xem lai toan bo" chi hien khi hop thu con vu; go vu cuoi cung la nut do
+  // mat, con luoi van lam mo moi buoi tru hai buoi cua vu cu - khong con cho nao
+  // de bam thoat.
+  const vuDangChonConTon = !activeProblem
+    || [...(inbox?.items ?? []), ...(inbox?.daChotItems ?? [])].some((it) => it.id === activeProblem.id);
+  useEffect(() => {
+    if (!vuDangChonConTon) setActiveProblem(null);
+  }, [vuDangChonConTon]);
+
   // XUAT LUOI ra Excel. Gui thang cai `view` dang render (da loc, da chia cot,
   // da to mau) nen file ra khop DUNG man hinh - xem adapters/xuatLuoi.js.
   //
@@ -123,6 +133,8 @@ export default function SchedulePage({ role, filter, onFilterChange }) {
         view,
         label: nhanHocKy(data),
         moTaBoLoc: moTaBoLocDangDung(view, data, phamVi),
+        tenBoLoc: tenBoLocChoFile(view),
+        data,
       }));
     } catch (e) {
       window.alert(`Xuất lưới thất bại: ${e.message}`);

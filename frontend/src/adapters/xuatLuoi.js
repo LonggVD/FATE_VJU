@@ -13,6 +13,7 @@ import { chiaCotTheoNgay, soCotMoiNgay } from "./luoiLayout";
 import { groupKeyOf, STATUS_COLORS } from "./colorGrouping";
 import { getColor } from "./colorPalette";
 import { DAY_LABELS } from "./dayPeriod";
+import { hocTrucTuyen } from "./nhomSinhVien";
 
 // Đúng một màu mà thẻ trên lưới đang dùng — xem LessonCard: nhóm "Trạng thái"
 // có bảng màu cố định, ba nhóm còn lại băm theo tên (getColor).
@@ -21,8 +22,20 @@ function mauCuaBuoi(lesson, colorBy) {
   return (colorBy === "status" ? STATUS_COLORS[key] : null) ?? getColor(key);
 }
 
-export function dungDuLieuXuatLuoi({ view, label, moTaBoLoc }) {
+export function dungDuLieuXuatLuoi({ view, label, moTaBoLoc, tenBoLoc, data }) {
   const lessons = view?.lessons ?? [];
+  const lopTheoId = new Map((data?.classes ?? []).map((c) => [c.sectionId, c]));
+  const tenGv = new Map((data?.teachers ?? []).map((t) => [t.id, t.name]));
+  // MỌI người đứng lớp, không chỉ người đầu danh sách. File lịch của giảng viên
+  // đồng giảng VJU2014-2 trước đây chỉ in tên người đầu danh sách.
+  const tenCacGv = (l) => {
+    const ten = (l.teacherIds ?? []).map((tid) => tenGv.get(tid)).filter(Boolean);
+    return ten.length > 1 ? ten.join(", ") : l.teacherName;
+  };
+  // Buổi TRỰC TUYẾN in "Trực tuyến" thay cho cơ sở: form sửa lớp luôn giữ một cơ
+  // sở ở ô Địa điểm, in nguyên ra thì người đọc file tưởng phải lên Hòa Lạc lúc
+  // tiết 11 cho một buổi 1 tiết.
+  const noiHoc = (l) => (hocTrucTuyen(lopTheoId.get(l.id)) ? "Trực tuyến" : l.location || "");
   const numDays = view?.numDays ?? 7;
   const slotsPerDay = view?.slotsPerDay ?? 12;
   const colorBy = view?.filter?.colorBy ?? "status";
@@ -45,11 +58,11 @@ export function dungDuLieuXuatLuoi({ view, label, moTaBoLoc }) {
       tenMon: l.hocChung
         ? l.hocChung.members.map((m) => m.courseName).join(" + ")
         : l.courseName,
-      giangVien: l.teacherName,
+      giangVien: tenCacGv(l),
       loaiPhong: l.roomType,
       // ĐỊA ĐIỂM (cơ sở) — người đọc file phải đối chiếu được "ngày đó có bị dạy
       // cả hai cơ sở không", đúng việc mà màn hình đang giúp làm.
-      diaDiem: l.location || "",
+      diaDiem: noiHoc(l),
       khacCoSo: l.khacCoSo || null,
       soTiet: l.duration || 1,
       daGhim: !!l.isPinned,
@@ -61,6 +74,7 @@ export function dungDuLieuXuatLuoi({ view, label, moTaBoLoc }) {
   return {
     label: (label || "").trim() || "TKB",
     moTaBoLoc: moTaBoLoc || "",
+    tenBoLoc: tenBoLoc || "",
     numDays,
     slotsPerDay,
     tenNgay: DAY_LABELS.slice(0, numDays),
@@ -86,6 +100,24 @@ export function nhanHocKy(data) {
     .replace(/^FATE\.TKB\./i, "")            // bỏ tiền tố đã có sẵn trong tên file xuất
     .trim();
   return ten || "TKB";
+}
+
+// Phần bộ lọc trong TÊN FILE: "ECE.VJU2026", "<tên giảng viên>". Rỗng khi đang xem
+// toàn khoa.
+//
+// Giáo vụ xuất mỗi khoá và mỗi giảng viên một file. Không có phần này thì file
+// nào cũng tên "FATE.TKB.<học kỳ>.luoi.xlsx", trình duyệt tự thêm "(1)", "(2)" và
+// người xuất phải mở từng file ra mới biết của ai để đổi tên.
+export function tenBoLocChoFile(view) {
+  const f = view?.filter ?? {};
+  const phan = [];
+  if (f.scope === "program" && f.scopeValue) phan.push(f.scopeValue);
+  if (f.scope === "teacher" && f.scopeValue) {
+    const t = (view?.teachers ?? []).find((x) => String(x.id) === String(f.scopeValue));
+    if (t?.name) phan.push(t.name.replace(/\s*\(GV#\d+\)\s*$/, ""));
+  }
+  if (f.khoa) phan.push(f.khoa);
+  return phan.join(".");
 }
 
 // Dòng mô tả bộ lọc, in ngay dưới tiêu đề file. Người nhận file phải đọc được

@@ -35,7 +35,14 @@ export default function ScheduleToolbar({
         <NativeSelect
           id="sv-scope"
           value={f.scope}
-          onChange={(e) => set({ scope: e.target.value, scopeValue: "" })}
+          // Xem theo giang vien thi o chon Khoa bi an - phai bo luon bo loc Khoa.
+          // Giu lai la lich cua mot giang vien chi hien 2/11 buoi (dang loc
+          // VJU2026 tu luc xem theo chuong trinh) ma khong con o nao de go, va
+          // "Xuat luoi" ra mot file thieu buoi.
+          onChange={(e) => set({
+            scope: e.target.value, scopeValue: "",
+            ...(e.target.value === SCOPE.TEACHER ? { khoa: "" } : {}),
+          })}
         >
           <option value={SCOPE.ALL}>Toàn khoa</option>
           <option value={SCOPE.PROGRAM}>Theo chương trình</option>

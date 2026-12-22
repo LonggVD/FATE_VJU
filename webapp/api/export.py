@@ -99,6 +99,8 @@ def api_manual_export_luoi(data):
         return jsonify({"error": "Bộ lọc hiện tại không còn buổi nào để xuất."}), 400
 
     label = (du_lieu.get("label") or "").strip() or "TKB"
+    bo_loc = (du_lieu.get("tenBoLoc") or "").strip()
     buf = fate_export_luoi.build_workbook(du_lieu)
     return send_file(buf, as_attachment=True,
-                     download_name=_ten_file(label, ".luoi"), mimetype=XLSX_MIME)
+                     download_name=_ten_file(f"{label}.{bo_loc}" if bo_loc else label, ".luoi"),
+                     mimetype=XLSX_MIME)

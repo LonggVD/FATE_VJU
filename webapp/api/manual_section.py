@@ -57,7 +57,8 @@ def api_manual_update_section(data, section_id):
         return loi(f"Không tìm thấy lớp id={section_id}.")
     body = request.get_json(force=True)
 
-    fields, teacher, duration, time_info, err = validate_section_body(data, body)
+    fields, teacher, duration, time_info, err = validate_section_body(
+        data, body, ngay_dang_co=data["sections"][section_id].get("day"))
     if err:
         return loi(err)
 

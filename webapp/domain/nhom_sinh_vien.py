@@ -127,10 +127,7 @@ def hoc_truc_tuyen(s):
 Truc tiep" thi KHONG tinh: lop do CO buoi hoc that tai lop, sinh vien
     van phai co mat. Co "truc tiep" trong o la du de khong mien - huong sai an toan
     (bao thua mot vu de nguoi doc bo qua, con hon giau mat mot vu that)."""
-    t = sc.bo_dau(s.get("teaching_mode"))
-    if not t or "truc tiep" in t:
-        return False
-    return "truc tuyen" in t or "online" in t
+    return sc.hoc_truc_tuyen(s)
 
 
 def cung_gio_la_dung_y(data, sid_a, sid_b):

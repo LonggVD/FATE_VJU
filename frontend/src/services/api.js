@@ -62,7 +62,9 @@ export async function apiDownload(path, body, tenFileMacDinh = "tai-ve.xlsx") {
   // Ten file do backend dat (Content-Disposition) - giu dung quy uoc
   // FATE.TKB.<hoc ky>.xlsx thay vi tu bia ten o hai noi.
   const cd = res.headers.get("Content-Disposition") || "";
-  const khop = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  // filename*= (UTF-8) TRUOC, filename= sau: Flask gui ca hai, ma ban filename=
+  // la ban ASCII da bo dau - "Pham inh Nguyen" cho "Phạm Đình Nguyện" (chu D mat han).
+  const khop = /filename\*=UTF-8''([^;]+)/i.exec(cd) ?? /filename="?([^";]+)"?/i.exec(cd);
   const ten = khop ? decodeURIComponent(khop[1]) : tenFileMacDinh;
 
   const blob = await res.blob();
